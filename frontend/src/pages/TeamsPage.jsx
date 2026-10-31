@@ -498,7 +498,7 @@ export default function TeamsPage() {
         api.get(`/auctions/${auctionId}/dashboard`),
         api.get(`/teams/auction/${auctionId}`),
         api.get(`/teams/recent`).catch(() => ({ data: [] })),
-        api.get(`/live/${auctionId}/max-bid?absolute=true`).catch(() => ({ data: { maxBidMap: {} } })),
+        api.get(`/live/${auctionId}/max-bid`).catch(() => ({ data: { maxBidMap: {} } })),
       ]);
       setAuction(dash.data.auction);
       setTeams(teamRes.data || []);
@@ -962,7 +962,7 @@ export default function TeamsPage() {
 
                 const defaultLogo = DEFAULT_LOGOS[index % DEFAULT_LOGOS.length];
                 const tmb = maxBidMap[team.id];
-                const maxBidVal = tmb?.max_bid ?? null;
+                const maxBidVal = tmb?.max_bid ?? team.max_bid_allowed ?? team.max_bid ?? null;
 
                 return (
                   <div

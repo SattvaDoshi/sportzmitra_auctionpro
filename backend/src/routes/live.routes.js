@@ -284,13 +284,11 @@ async function suggestNextPlayer(auctionId) {
   await pool.query(
     `UPDATE auction_state
      SET suggested_player_id = ?,
-         selection_mode       = COALESCE(?, selection_mode),
          current_category     = COALESCE(?, current_category),
          current_round        = ?
      WHERE auction_id = ?`,
     [
       suggested?.id || null,
-      auction?.next_player_selection_mode || "RANDOM_WITH_ADMIN_CONFIRM",
       nextCategory,
       currentRound,
       auctionId,
@@ -311,10 +309,11 @@ async function autoSelectNextIfRandom(auctionId, userId) {
     [auctionId]
   );
 
-  const mode = state?.selection_mode || auction?.next_player_selection_mode || "RANDOM_WITH_ADMIN_CONFIRM";
+  const mode = state?.selection_mode || auction?.next_player_selection_mode || "RANDOM";
   const suggested = await suggestNextPlayer(auctionId);
 
-  if (mode === "RANDOM" && suggested?.id) {
+  // In any non-MANUAL mode (RANDOM, RANDOM_WITH_ADMIN_CONFIRM, etc.), auto-select the next player
+  if (mode !== "MANUAL" && suggested?.id) {
     await callSnapshotProcedure("CALL sp_select_current_player(?, ?, ?)", [
       auctionId,
       suggested.id,
@@ -887,9 +886,9 @@ router.get(
     try {
       const auctionId = Number(req.params.auctionId);
 
-      // Get the current active player from auction_state (if any)
+      // Get the current active player and state from auction_state (if any)
       const [[stateRow]] = await pool.query(
-        `SELECT s.current_player_id, p.base_price, p.category, p.status
+        `SELECT s.*, p.player_name, p.base_price, p.category, p.status AS player_status
          FROM auction_state s
          LEFT JOIN players p ON p.id = s.current_player_id
          WHERE s.auction_id = ?`,
@@ -897,9 +896,7 @@ router.get(
       );
 
       const isAbsolute = req.query.absolute === 'true';
-      const currentPlayer = !isAbsolute && stateRow?.current_player_id && ['IN_AUCTION', 'AVAILABLE'].includes(stateRow.status)
-        ? { base_price: stateRow.base_price, category: stateRow.category }
-        : null;
+      const currentPlayer = !isAbsolute ? stateRow : null;
 
       const maxBids = await calculateMaxBids(pool, auctionId, currentPlayer);
 

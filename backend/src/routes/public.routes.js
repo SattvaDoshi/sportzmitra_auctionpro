@@ -142,7 +142,14 @@ router.get("/auction/:auctionId/reports/team-summary", async (req, res) => {
 
     let maxBidMap = {};
     try {
-      const maxBids = await calculateMaxBids(pool, auctionId, null);
+      const [[stateRow]] = await pool.query(
+        `SELECT s.*, p.player_name, p.base_price, p.category, p.status AS player_status
+         FROM auction_state s
+         LEFT JOIN players p ON p.id = s.current_player_id
+         WHERE s.auction_id = ?`,
+        [auctionId]
+      );
+      const maxBids = await calculateMaxBids(pool, auctionId, stateRow || null);
       for (const mb of maxBids) {
         maxBidMap[mb.team_id] = mb;
       }

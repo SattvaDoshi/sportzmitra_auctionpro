@@ -329,6 +329,7 @@ export default function LiveControl() {
         setIncrement((old) => Number(payload.state?.current_bid_increment || old));
         setSelectionMode((old) => payload.state?.selection_mode || old);
         if (payload.state?.highest_team_id) setTeamId(String(payload.state.highest_team_id));
+        else clearSelectedTeam();
       }
     };
 
@@ -500,6 +501,7 @@ export default function LiveControl() {
       if (options.clearTeam) clearSelectedTeam();
       setMsg(response?.data?.message || "Updated successfully");
       await load();
+      return response;
     } catch (error) {
       setMsg(error.response?.data?.message || "Action failed");
     } finally {
@@ -647,14 +649,18 @@ export default function LiveControl() {
 
   async function handleNextPlayer() {
     clearSelectedTeam();
-    if (suggestedPlayer?.id) {
-      await selectManualPlayer(suggestedPlayer.id);
-      return;
-    }
-    const res = await call(() => api.post(`/live/${auctionId}/suggest-next`));
-    const nextId = res?.data?.suggested?.id;
-    if (nextId) {
-      await selectManualPlayer(nextId);
+    try {
+      setBusy(true);
+      const res = await api.post(`/live/${auctionId}/suggest-next`);
+      const nextId = res?.data?.suggested?.id || res?.data?.snapshot?.state?.suggested_player_id;
+      if (nextId) {
+        await api.post(`/live/${auctionId}/select-player`, { player_id: Number(nextId) });
+      }
+      await load();
+    } catch (err) {
+      setMsg(err.response?.data?.message || "Failed to load next player");
+    } finally {
+      setBusy(false);
     }
   }
 

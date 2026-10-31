@@ -214,22 +214,34 @@ async function calculateMaxBids(pool, auctionId, currentPlayer = null) {
           currentPlayerAddBack = defaultBasePrice;
         }
       } else {
-        // Find smallest base price among categories where this team still has open slots
-        let minCatBasePrice = null;
-        for (const cat of categorySlots) {
-          const catKey = String(cat.category_name).trim().toUpperCase();
-          const bought = Number(sold.byCategory[catKey] || 0);
-          if (bought < Number(cat.max_players_per_team)) {
-            const bp = Number(cat.base_price || 0);
-            if (minCatBasePrice === null || bp < minCatBasePrice) {
-              minCatBasePrice = bp;
+        // Check if there is an active current_category in auction state
+        const currentCatKey = String(currentPlayer?.current_category || currentPlayer?.category || "").trim().toUpperCase();
+        const currentCat = currentCatKey
+          ? categorySlots.find((c) => String(c.category_name).trim().toUpperCase() === currentCatKey)
+          : null;
+
+        if (currentCat && Number(sold.byCategory[currentCatKey] || 0) < Number(currentCat.max_players_per_team)) {
+          currentPlayerAddBack = Number(currentCat.base_price || 0);
+        } else {
+          // If no active category or team has no open slots in active category,
+          // use the highest base price among categories where this team still has open slots
+          // (Max bid represents the maximum bid the team is eligible to make across open categories)
+          let targetCatBasePrice = null;
+          for (const cat of categorySlots) {
+            const catKey = String(cat.category_name).trim().toUpperCase();
+            const bought = Number(sold.byCategory[catKey] || 0);
+            if (bought < Number(cat.max_players_per_team)) {
+              const bp = Number(cat.base_price || 0);
+              if (targetCatBasePrice === null || bp > targetCatBasePrice) {
+                targetCatBasePrice = bp;
+              }
             }
           }
-        }
-        if (minCatBasePrice !== null) {
-          currentPlayerAddBack = minCatBasePrice;
-        } else if (remainingSlots > 0) {
-          currentPlayerAddBack = defaultBasePrice;
+          if (targetCatBasePrice !== null) {
+            currentPlayerAddBack = targetCatBasePrice;
+          } else if (remainingSlots > 0) {
+            currentPlayerAddBack = defaultBasePrice;
+          }
         }
       }
     }

@@ -80,7 +80,14 @@ router.get("/auction/:auctionId", authMiddleware, requireRole("AUCTION_ADMIN", "
 
     let maxBidMap = {};
     try {
-      const maxBids = await calculateMaxBids(pool, auctionId, null);
+      const [[stateRow]] = await pool.query(
+        `SELECT s.*, p.player_name, p.base_price, p.category, p.status AS player_status
+         FROM auction_state s
+         LEFT JOIN players p ON p.id = s.current_player_id
+         WHERE s.auction_id = ?`,
+        [auctionId]
+      );
+      const maxBids = await calculateMaxBids(pool, auctionId, stateRow || null);
       for (const mb of maxBids) {
         maxBidMap[mb.team_id] = mb;
       }
@@ -164,11 +171,69 @@ router.post("/", authMiddleware, requireRole("AUCTION_ADMIN", "SUPER_ADMIN"), as
       return res.status(400).json({ message: "Total purse cannot be negative" });
     }
 
+    const trimmedTeamName = String(team_name).trim();
+
+    // Check if team already exists for this auction (active or soft-deleted)
+    const [existing] = await pool.query(
+      `SELECT id, is_deleted, remaining_purse, total_purse FROM teams
+       WHERE auction_id = ? AND LOWER(TRIM(team_name)) = LOWER(?)
+       ORDER BY id DESC LIMIT 1`,
+      [auction_id, trimmedTeamName]
+    );
+
+    if (existing.length > 0) {
+      const existingTeam = existing[0];
+      const spent = Math.max(0, Number(existingTeam.total_purse || 0) - Number(existingTeam.remaining_purse || 0));
+      const newRemainingPurse = Math.max(0, purse - spent);
+
+      // Override / update existing record and revive if soft-deleted
+      await pool.query(
+        `UPDATE teams
+         SET team_name = ?,
+             short_name = COALESCE(?, short_name),
+             owner_name = COALESCE(?, owner_name),
+             owner_mobile = COALESCE(?, owner_mobile),
+             total_purse = ?,
+             remaining_purse = ?,
+             player_limit = COALESCE(?, player_limit),
+             logo_url = COALESCE(?, logo_url),
+             team_whatsapp_group_link = COALESCE(?, team_whatsapp_group_link),
+             is_deleted = 0,
+             status = 'ACTIVE'
+         WHERE id = ?`,
+        [
+          trimmedTeamName,
+          short_name ? String(short_name).trim() : null,
+          owner_name ? String(owner_name).trim() : null,
+          owner_mobile ? String(owner_mobile).trim() : null,
+          purse,
+          newRemainingPurse,
+          player_limit ? Number(player_limit) : null,
+          logo_url || null,
+          team_whatsapp_group_link || null,
+          existingTeam.id,
+        ]
+      );
+
+      return res.json({ message: "Team updated and saved", team_id: existingTeam.id });
+    }
+
     const [result] = await pool.query(
       `INSERT INTO teams
-       (auction_id, team_name, short_name, owner_name, owner_mobile, total_purse, remaining_purse, player_limit, logo_url, team_whatsapp_group_link)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [auction_id, team_name, short_name || null, owner_name || null, owner_mobile || null, purse, purse, player_limit ? Number(player_limit) : null, logo_url || null, team_whatsapp_group_link || null]
+       (auction_id, team_name, short_name, owner_name, owner_mobile, total_purse, remaining_purse, player_limit, logo_url, team_whatsapp_group_link, is_deleted, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'ACTIVE')`,
+      [
+        auction_id,
+        trimmedTeamName,
+        short_name ? String(short_name).trim() : null,
+        owner_name ? String(owner_name).trim() : null,
+        owner_mobile ? String(owner_mobile).trim() : null,
+        purse,
+        purse,
+        player_limit ? Number(player_limit) : null,
+        logo_url || null,
+        team_whatsapp_group_link || null,
+      ]
     );
 
     res.json({ message: "Team created", team_id: result.insertId });
@@ -254,25 +319,48 @@ router.post("/upload/:auctionId", authMiddleware, requireRole("AUCTION_ADMIN", "
       const teamName = row["Team Name"] || row.team_name;
       if (!teamName) continue;
 
-      const ownerName = row["Owner Name"] || row.owner_name || null;
-      const ownerMobile = row["Owner Mobile"] || row.owner_mobile || null;
+      const trimmedName = String(teamName).trim();
+      const ownerName = row["Owner Name"] || row.owner_name ? String(row["Owner Name"] || row.owner_name).trim() : null;
+      const ownerMobile = row["Owner Mobile"] || row.owner_mobile ? String(row["Owner Mobile"] || row.owner_mobile).trim() : null;
       const totalPurse = Number(row["Total Purse"] || row.total_purse || 0);
       const logoUrl = row["Logo URL"] || row.logo_url || null;
       const groupLink = row["WhatsApp Group Link"] || row.team_whatsapp_group_link || null;
 
-      await pool.query(
-        `INSERT INTO teams
-         (auction_id, team_name, owner_name, owner_mobile, total_purse, remaining_purse, logo_url, team_whatsapp_group_link)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE
-           owner_name = VALUES(owner_name),
-           owner_mobile = VALUES(owner_mobile),
-           total_purse = VALUES(total_purse),
-           remaining_purse = VALUES(remaining_purse),
-           logo_url = VALUES(logo_url),
-           team_whatsapp_group_link = VALUES(team_whatsapp_group_link)`,
-        [auctionId, teamName, ownerName, ownerMobile, totalPurse, totalPurse, logoUrl, groupLink]
+      // Check if team exists in this auction
+      const [existing] = await pool.query(
+        `SELECT id, total_purse, remaining_purse FROM teams
+         WHERE auction_id = ? AND LOWER(TRIM(team_name)) = LOWER(?)
+         ORDER BY id DESC LIMIT 1`,
+        [auctionId, trimmedName]
       );
+
+      if (existing.length > 0) {
+        const existingTeam = existing[0];
+        const spent = Math.max(0, Number(existingTeam.total_purse || 0) - Number(existingTeam.remaining_purse || 0));
+        const newRemaining = Math.max(0, totalPurse - spent);
+
+        await pool.query(
+          `UPDATE teams
+           SET team_name = ?,
+               owner_name = COALESCE(?, owner_name),
+               owner_mobile = COALESCE(?, owner_mobile),
+               total_purse = ?,
+               remaining_purse = ?,
+               logo_url = COALESCE(?, logo_url),
+               team_whatsapp_group_link = COALESCE(?, team_whatsapp_group_link),
+               is_deleted = 0,
+               status = 'ACTIVE'
+           WHERE id = ?`,
+          [trimmedName, ownerName, ownerMobile, totalPurse, newRemaining, logoUrl, groupLink, existingTeam.id]
+        );
+      } else {
+        await pool.query(
+          `INSERT INTO teams
+           (auction_id, team_name, owner_name, owner_mobile, total_purse, remaining_purse, logo_url, team_whatsapp_group_link, is_deleted, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'ACTIVE')`,
+          [auctionId, trimmedName, ownerName, ownerMobile, totalPurse, totalPurse, logoUrl, groupLink]
+        );
+      }
 
       inserted++;
     }
