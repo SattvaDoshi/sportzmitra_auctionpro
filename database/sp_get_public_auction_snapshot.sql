@@ -17,16 +17,27 @@ BEGIN
   LEFT JOIN teams t ON s.highest_team_id = t.id
   WHERE s.auction_id = p_auction_id;
 
-  -- 2. Teams (used for teams and teamsSummary)
+  -- 2. Teams (auto-calculated from ground truth of sold players)
   SELECT 
     t.id, 
     t.team_name, 
     t.owner_name, 
     t.logo_url, 
-    (t.remaining_purse + COALESCE((SELECT SUM(sold_price) FROM players WHERE sold_team_id = t.id AND status = 'SOLD'), 0)) AS total_purse, 
-    t.remaining_purse, 
-    COALESCE((SELECT SUM(sold_price) FROM players WHERE sold_team_id = t.id AND status = 'SOLD'), 0) AS used_amount 
+    COALESCE(
+      NULLIF(t.total_purse, 0),
+      NULLIF(a.total_purse_per_team, 0),
+      NULLIF(a.default_purse_per_team, 0),
+      0
+    ) AS total_purse, 
+    GREATEST(0, COALESCE(
+      NULLIF(t.total_purse, 0),
+      NULLIF(a.total_purse_per_team, 0),
+      NULLIF(a.default_purse_per_team, 0),
+      0
+    ) - COALESCE((SELECT SUM(sold_price) FROM players WHERE sold_team_id = t.id AND status = 'SOLD' AND COALESCE(is_deleted, 0) = 0), 0)) AS remaining_purse, 
+    COALESCE((SELECT SUM(sold_price) FROM players WHERE sold_team_id = t.id AND status = 'SOLD' AND COALESCE(is_deleted, 0) = 0), 0) AS used_amount 
   FROM teams t
+  JOIN auctions a ON a.id = t.auction_id
   WHERE t.auction_id = p_auction_id AND COALESCE(t.is_deleted, 0) = 0;
 
   -- 3. Sold Players
@@ -41,19 +52,29 @@ BEGIN
   -- 5. Pending Players (AVAILABLE, IN_AUCTION)
   SELECT p.* FROM players p WHERE p.auction_id = p_auction_id AND p.status IN ('AVAILABLE', 'IN_AUCTION') AND COALESCE(p.is_deleted, 0) = 0;
 
-  -- 6. Category Summary
-  SELECT category, COUNT(*) as total, SUM(status='SOLD') as sold, SUM(status='UNSOLD') as unsold, SUM(status IN ('AVAILABLE', 'IN_AUCTION')) as pending 
-  FROM players WHERE auction_id = p_auction_id AND COALESCE(is_deleted, 0) = 0 
-  GROUP BY category;
+  -- 6. Category Summary ordered by display_order
+  SELECT p.category, COUNT(*) as total, SUM(p.status='SOLD') as sold, SUM(p.status='UNSOLD') as unsold, SUM(p.status IN ('AVAILABLE', 'IN_AUCTION')) as pending 
+  FROM players p
+  LEFT JOIN auction_categories ac ON ac.auction_id = p_auction_id AND ac.category_name = p.category
+  WHERE p.auction_id = p_auction_id AND COALESCE(p.is_deleted, 0) = 0 
+  GROUP BY p.category, ac.display_order
+  ORDER BY COALESCE(ac.display_order, 999) ASC, p.category ASC;
 
-  -- 7. Dashboard Summary
+  -- 7. Dashboard Summary (total_balance calculated from dynamic remaining purse)
   SELECT 
     (SELECT COUNT(*) FROM teams WHERE auction_id = p_auction_id AND COALESCE(is_deleted, 0) = 0) as total_teams,
     (SELECT COUNT(*) FROM players WHERE auction_id = p_auction_id AND COALESCE(is_deleted, 0) = 0) as total_players,
     (SELECT COALESCE(SUM(status='SOLD'), 0) FROM players WHERE auction_id = p_auction_id AND COALESCE(is_deleted, 0) = 0) as sold_players,
     (SELECT COALESCE(SUM(status='UNSOLD' OR status='FINAL_UNSOLD'), 0) FROM players WHERE auction_id = p_auction_id AND COALESCE(is_deleted, 0) = 0) as unsold_players,
     (SELECT COALESCE(SUM(status IN ('AVAILABLE', 'IN_AUCTION')), 0) FROM players WHERE auction_id = p_auction_id AND COALESCE(is_deleted, 0) = 0) as pending_players,
-    (SELECT COALESCE(SUM(remaining_purse), 0) FROM teams WHERE auction_id = p_auction_id AND COALESCE(is_deleted, 0) = 0) as total_balance,
+    (SELECT COALESCE(SUM(
+      GREATEST(0, COALESCE(
+        NULLIF(t.total_purse, 0),
+        NULLIF(a.total_purse_per_team, 0),
+        NULLIF(a.default_purse_per_team, 0),
+        0
+      ) - COALESCE((SELECT SUM(sold_price) FROM players WHERE sold_team_id = t.id AND status = 'SOLD' AND COALESCE(is_deleted, 0) = 0), 0))
+    ), 0) FROM teams t JOIN auctions a ON a.id = t.auction_id WHERE t.auction_id = p_auction_id AND COALESCE(t.is_deleted, 0) = 0) as total_balance,
     (SELECT COALESCE(MAX(sold_price), 0) FROM players WHERE auction_id = p_auction_id AND COALESCE(is_deleted, 0) = 0 AND status='SOLD') as highest_bid;
 END$$
 DELIMITER ;

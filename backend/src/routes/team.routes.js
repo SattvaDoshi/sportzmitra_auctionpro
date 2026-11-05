@@ -54,6 +54,7 @@ router.get("/auction/:auctionId", authMiddleware, requireRole("AUCTION_ADMIN", "
     */
     const [rows] = await pool.query(
       `SELECT t.*, 
+              COALESCE(NULLIF(t.total_purse, 0), NULLIF(a.total_purse_per_team, 0), NULLIF(a.default_purse_per_team, 0), 0) AS total_purse,
               COALESCE(t.player_limit, a.players_per_team) AS player_limit
        FROM teams t
        JOIN auctions a ON a.id = t.auction_id
@@ -96,19 +97,9 @@ router.get("/auction/:auctionId", authMiddleware, requireRole("AUCTION_ADMIN", "
     }
 
     const teams = rows.map((team) => {
-      const balancePurse =
-        Number(
-          team.remaining_purse ??
-          team.balance_purse ??
-          team.available_purse ??
-          team.purse_balance ??
-          team.purse ??
-          team.total_purse ??
-          0
-        ) || 0;
-
+      const totalPurse = Number(team.total_purse || 0);
       const spent = spentByTeam[team.id] || 0;
-      const totalPurse = balancePurse + spent; // Dynamically calculated to match dashboard snapshot
+      const balancePurse = Math.max(0, totalPurse - spent);
       const mb = maxBidMap[team.id];
 
       return {
@@ -183,7 +174,12 @@ router.post("/", authMiddleware, requireRole("AUCTION_ADMIN", "SUPER_ADMIN"), as
 
     if (existing.length > 0) {
       const existingTeam = existing[0];
-      const spent = Math.max(0, Number(existingTeam.total_purse || 0) - Number(existingTeam.remaining_purse || 0));
+      const [[spentRow]] = await pool.query(
+        `SELECT COALESCE(SUM(sold_price), 0) AS spent FROM players
+         WHERE auction_id = ? AND sold_team_id = ? AND status = 'SOLD' AND COALESCE(is_deleted, 0) = 0`,
+        [auction_id, existingTeam.id]
+      );
+      const spent = Number(spentRow?.spent || 0);
       const newRemainingPurse = Math.max(0, purse - spent);
 
       // Override / update existing record and revive if soft-deleted
@@ -259,12 +255,17 @@ router.put("/:teamId", authMiddleware, requireRole("AUCTION_ADMIN", "SUPER_ADMIN
     if (!(await assertAuctionAccess(req, res, Number(existingTeam.auction_id)))) return;
 
     const finalTotalPurse = total_purse !== undefined && total_purse !== null ? Number(total_purse) : Number(existingTeam.total_purse || 0);
-    const finalRemainingPurse =
-      remaining_purse !== undefined && remaining_purse !== null ? Number(remaining_purse) : Number(existingTeam.remaining_purse || 0);
+    const [[spentRow]] = await pool.query(
+      `SELECT COALESCE(SUM(sold_price), 0) AS spent FROM players
+       WHERE auction_id = ? AND sold_team_id = ? AND status = 'SOLD' AND COALESCE(is_deleted, 0) = 0`,
+      [existingTeam.auction_id, teamId]
+    );
+    const spent = Number(spentRow?.spent || 0);
+    const finalRemainingPurse = Math.max(0, finalTotalPurse - spent);
 
     await pool.query(
       `UPDATE teams
-       SET team_name = ?, short_name = ?, owner_name = ?, owner_mobile = ?, total_purse = ?, remaining_purse = ?,
+       SET team_name = ?, short_name = ?, owner_name = ?, owner_mobile = ?, total_purse = ?, remaining_purse = ?, balance_purse = ?,
            player_limit = ?, logo_url = ?, team_whatsapp_group_link = ?, status = ?
        WHERE id = ?`,
       [
@@ -273,6 +274,7 @@ router.put("/:teamId", authMiddleware, requireRole("AUCTION_ADMIN", "SUPER_ADMIN
         owner_name || null,
         owner_mobile || null,
         finalTotalPurse,
+        finalRemainingPurse,
         finalRemainingPurse,
         player_limit ? Number(player_limit) : null,
         logo_url || null,

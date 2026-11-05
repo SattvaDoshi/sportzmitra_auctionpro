@@ -402,11 +402,12 @@ router.put(
       if (Number(existing.total_purse_per_team) !== newPurse) {
         await conn.query(
           `UPDATE teams
-           SET remaining_purse = remaining_purse + (? - total_purse),
-               total_purse = ?
+           SET total_purse = ?
            WHERE auction_id = ? AND COALESCE(is_deleted, 0) = 0`,
-          [newPurse, newPurse, auctionId]
+          [newPurse, auctionId]
         );
+        const { syncTeamPurse } = require("../utils/teamPurse");
+        await syncTeamPurse(conn, auctionId);
       }
 
       // Always sync player_limit on teams — covers: initial set, updates, and teams
@@ -663,12 +664,14 @@ router.get(
       const [teams] = await pool.query(
         `SELECT
            t.id, t.team_name, t.short_name, t.logo_url,
-           t.total_purse, t.remaining_purse,
-           (t.total_purse - t.remaining_purse) AS used_purse,
+           COALESCE(NULLIF(t.total_purse, 0), NULLIF(a.total_purse_per_team, 0), NULLIF(a.default_purse_per_team, 0), 0) AS total_purse,
+           GREATEST(0, COALESCE(NULLIF(t.total_purse, 0), NULLIF(a.total_purse_per_team, 0), NULLIF(a.default_purse_per_team, 0), 0) - COALESCE(SUM(p.sold_price), 0)) AS remaining_purse,
+           COALESCE(SUM(p.sold_price), 0) AS used_purse,
            COUNT(p.id) AS players_bought,
-           SUM(COALESCE(p.sold_price, 0)) AS total_spent
+           COALESCE(SUM(p.sold_price), 0) AS total_spent
          FROM teams t
-         LEFT JOIN players p ON p.sold_team_id = t.id AND p.status = 'SOLD'
+         JOIN auctions a ON a.id = t.auction_id
+         LEFT JOIN players p ON p.sold_team_id = t.id AND p.status = 'SOLD' AND COALESCE(p.is_deleted, 0) = 0
          WHERE t.auction_id = ? AND COALESCE(t.is_deleted, 0) = 0
          GROUP BY t.id
          ORDER BY total_spent DESC`,

@@ -1041,7 +1041,7 @@ router.post("/bulk-delete", authMiddleware, requireRole("AUCTION_ADMIN", "SUPER_
 
     const placeholders = playerIds.map(() => "?").join(",");
     const [players] = await connection.query(
-      `SELECT id, auction_id, player_name, photo_url
+      `SELECT id, auction_id, player_name, photo_url, sold_team_id, status
        FROM players
        WHERE id IN (${placeholders})
          AND COALESCE(is_deleted, 0) = 0`,
@@ -1087,6 +1087,11 @@ router.post("/bulk-delete", authMiddleware, requireRole("AUCTION_ADMIN", "SUPER_
        WHERE id IN (${validPlaceholders})`,
       validIds
     );
+
+    const affectedTeamIds = players.filter(p => p.status === 'SOLD' && p.sold_team_id).map(p => Number(p.sold_team_id));
+    for (const aId of auctionIds) {
+      await syncTeamPurse(connection, aId, affectedTeamIds.length > 0 ? affectedTeamIds : null);
+    }
 
     await connection.commit();
 

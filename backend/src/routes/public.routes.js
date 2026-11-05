@@ -127,14 +127,15 @@ router.get("/auction/:auctionId/reports/team-summary", async (req, res) => {
          t.team_name,
          t.owner_name,
          t.logo_url,
-         (t.remaining_purse + COALESCE(SUM(p.sold_price), 0)) AS total_purse,
-         t.remaining_purse,
+         COALESCE(NULLIF(t.total_purse, 0), NULLIF(a.total_purse_per_team, 0), NULLIF(a.default_purse_per_team, 0), 0) AS total_purse,
+         GREATEST(0, COALESCE(NULLIF(t.total_purse, 0), NULLIF(a.total_purse_per_team, 0), NULLIF(a.default_purse_per_team, 0), 0) - COALESCE(SUM(p.sold_price), 0)) AS remaining_purse,
          COALESCE(SUM(p.sold_price), 0) AS used_amount,
          COUNT(p.id) AS players_purchased,
-         t.remaining_purse AS max_bid_allowed
+         GREATEST(0, COALESCE(NULLIF(t.total_purse, 0), NULLIF(a.total_purse_per_team, 0), NULLIF(a.default_purse_per_team, 0), 0) - COALESCE(SUM(p.sold_price), 0)) AS max_bid_allowed
        FROM teams t
-       LEFT JOIN players p ON p.sold_team_id = t.id AND p.status = 'SOLD'
-       WHERE t.auction_id = ?
+       JOIN auctions a ON a.id = t.auction_id
+       LEFT JOIN players p ON p.sold_team_id = t.id AND p.status = 'SOLD' AND COALESCE(p.is_deleted, 0) = 0
+       WHERE t.auction_id = ? AND COALESCE(t.is_deleted, 0) = 0
        GROUP BY t.id
        ORDER BY t.team_name`,
       [auctionId]

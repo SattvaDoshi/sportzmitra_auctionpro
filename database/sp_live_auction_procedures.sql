@@ -145,9 +145,18 @@ BEGIN
   END IF;
 
   -- Get team remaining purse and player limit
-  SELECT remaining_purse, player_limit INTO v_remaining_purse, v_team_player_limit
-  FROM teams
-  WHERE id = p_team_id AND auction_id = p_auction_id AND status = 'ACTIVE';
+  SELECT 
+    GREATEST(0, COALESCE(
+      NULLIF(t.total_purse, 0),
+      NULLIF(a.total_purse_per_team, 0),
+      NULLIF(a.default_purse_per_team, 0),
+      0
+    ) - COALESCE((SELECT SUM(sold_price) FROM players WHERE sold_team_id = t.id AND status = 'SOLD' AND COALESCE(is_deleted, 0) = 0), 0)),
+    t.player_limit
+  INTO v_remaining_purse, v_team_player_limit
+  FROM teams t
+  JOIN auctions a ON a.id = t.auction_id
+  WHERE t.id = p_team_id AND t.auction_id = p_auction_id AND t.status = 'ACTIVE';
 
   IF v_remaining_purse IS NULL THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Team not found or inactive';
@@ -237,9 +246,19 @@ BEGIN
   FROM players WHERE id = v_player_id;
 
   -- Get team details
-  SELECT team_name, remaining_purse, player_limit 
+  SELECT 
+    t.team_name, 
+    GREATEST(0, COALESCE(
+      NULLIF(t.total_purse, 0),
+      NULLIF(a.total_purse_per_team, 0),
+      NULLIF(a.default_purse_per_team, 0),
+      0
+    ) - COALESCE((SELECT SUM(sold_price) FROM players WHERE sold_team_id = t.id AND status = 'SOLD' AND COALESCE(is_deleted, 0) = 0), 0)),
+    t.player_limit 
   INTO v_team_name, v_remaining_purse, v_team_player_limit
-  FROM teams WHERE id = v_team_id;
+  FROM teams t
+  JOIN auctions a ON a.id = t.auction_id
+  WHERE t.id = v_team_id AND t.auction_id = p_auction_id;
 
   IF v_bid_amount > v_remaining_purse THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Bid exceeds team remaining purse';
@@ -248,7 +267,7 @@ BEGIN
   -- Check roster limit
   SELECT COUNT(id) INTO v_team_player_count
   FROM players
-  WHERE sold_team_id = v_team_id AND auction_id = p_auction_id AND status = 'SOLD';
+  WHERE sold_team_id = v_team_id AND auction_id = p_auction_id AND status = 'SOLD' AND COALESCE(is_deleted, 0) = 0;
 
   SELECT players_per_team INTO v_auction_player_limit
   FROM auctions
@@ -267,11 +286,21 @@ BEGIN
       sold_at      = NOW()
   WHERE id = v_player_id AND auction_id = p_auction_id;
 
-  -- Deduct from team purse
-  UPDATE teams
-  SET remaining_purse = GREATEST(0, remaining_purse - v_bid_amount),
-      balance_purse   = GREATEST(0, COALESCE(balance_purse, remaining_purse) - v_bid_amount)
-  WHERE id = v_team_id AND auction_id = p_auction_id;
+  -- Auto calculate and sync team purse
+  UPDATE teams t
+  JOIN auctions a ON a.id = t.auction_id
+  SET t.remaining_purse = GREATEST(0, COALESCE(
+        NULLIF(t.total_purse, 0),
+        NULLIF(a.total_purse_per_team, 0),
+        NULLIF(a.default_purse_per_team, 0),
+        0
+      ) - (
+        SELECT COALESCE(SUM(sold_price), 0)
+        FROM players
+        WHERE sold_team_id = t.id AND status = 'SOLD' AND COALESCE(is_deleted, 0) = 0
+      )),
+      t.balance_purse   = t.remaining_purse
+  WHERE t.id = v_team_id AND t.auction_id = p_auction_id;
 
   -- Update auction state: mark as SOLD
   UPDATE auction_state

@@ -22,7 +22,7 @@ async function syncTeamPurse(conn, auctionId, teamIds = []) {
          NULLIF(t.total_purse, 0),
          NULLIF(a.total_purse_per_team, 0),
          NULLIF(a.default_purse_per_team, 0),
-         t.remaining_purse
+         0
        )
        WHERE t.auction_id = ? AND t.id IN (?) AND COALESCE(t.is_deleted, 0) = 0`,
       [auctionId, targetTeamIds]
@@ -35,7 +35,7 @@ async function syncTeamPurse(conn, auctionId, teamIds = []) {
          NULLIF(t.total_purse, 0),
          NULLIF(a.total_purse_per_team, 0),
          NULLIF(a.default_purse_per_team, 0),
-         t.remaining_purse
+         0
        )
        WHERE t.auction_id = ? AND COALESCE(t.is_deleted, 0) = 0`,
       [auctionId]
