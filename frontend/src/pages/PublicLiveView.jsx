@@ -488,6 +488,9 @@ function SportzMitraLogo() {
 }
 
 /* Player photo on a SOLID blue background (no fade / transparency). */
+/* Player photo: never cropped. A blurred, zoomed copy of the same photo fills the
+   frame behind it, and the sharp photo sits on top with object-contain, so any
+   upload dimension (portrait, landscape, square) fits the card properly. */
 function PlayerPhoto({ url, name, className = "" }) {
   const photo = getImageUrl(url);
   const [failed, setFailed] = useState(false);
@@ -503,13 +506,27 @@ function PlayerPhoto({ url, name, className = "" }) {
       className={`relative overflow-hidden rounded-2xl border border-sky-400/50 bg-gradient-to-b from-[#0b3a8f] via-[#07235a] to-[#041333] shadow-[0_0_40px_rgba(30,144,255,0.3)] ${className}`}
     >
       {showImg ? (
-        <img
-          src={photo}
-          alt={name || "Player"}
-          draggable="false"
-          onError={() => setFailed(true)}
-          className="absolute inset-0 h-full w-full object-cover object-top"
-        />
+        <>
+          {/* Layer 1: blurred backdrop, so the empty space looks intentional */}
+          <img
+            src={photo}
+            alt=""
+            aria-hidden="true"
+            draggable="false"
+            className="absolute inset-0 h-full w-full scale-125 object-cover opacity-50 blur-2xl"
+          />
+          {/* Blue tint so the backdrop matches the theme */}
+          <div className="absolute inset-0 bg-[#041333]/40" />
+
+          {/* Layer 2: the real photo, fully visible */}
+          <img
+            src={photo}
+            alt={name || "Player"}
+            draggable="false"
+            onError={() => setFailed(true)}
+            className="absolute inset-0 h-full w-full object-contain"
+          />
+        </>
       ) : (
         <div className="absolute inset-0 flex items-center justify-center">
           <span className="aa-display text-8xl text-sky-300/60">

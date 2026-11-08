@@ -14,6 +14,10 @@ import PublicLiveView from "./pages/PublicLiveView.jsx";
 import PublicDashboardView from "./pages/PublicDashboardView.jsx";
 import YoutubeOverlay from "./pages/YoutubeOverlay.jsx";
 import AuctionNotStarted from "./pages/AuctionNotStarted";
+import RegistrationFormPage from "./pages/RegistrationFormPage.jsx";
+import PublicRegistration from "./pages/PublicRegistration.jsx";
+import Home from "./LandingPages/Home.jsx";
+
 export default function App() {
   return (
     <Routes>
@@ -44,13 +48,20 @@ export default function App() {
         path="/admin/auctions/:auctionId/reports"
         element={<ReportsPage />}
       />
+      <Route
+  path="/admin/auctions/:auctionId/registration-form"
+  element={<RegistrationFormPage />}
+/>
+<Route path="/register/:publicSlug" element={<PublicRegistration />} />
       <Route path="/live/:publicSlug" element={<PublicLiveView />} />
       <Route
         path="/live/:publicSlug/dashboard"
         element={<PublicDashboardView />}
       />
       <Route path="/live/:publicSlug/overlay" element={<YoutubeOverlay />} />
+      <Route path="/home" element={<Home />} />
       <Route path="*" element={<Navigate to="/login" replace />} />
+      
    
   <Route path="/" element={<Login />} />
   <Route path="/live/:slug/dashboard" element={<PublicDashboardView />} />

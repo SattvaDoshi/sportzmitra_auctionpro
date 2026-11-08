@@ -12,13 +12,17 @@
   "dependencies": {
     "@tailwindcss/vite": "latest",
     "axios": "latest",
+    "framer-motion": "^14.10.1",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
-    "lucide-react": "latest",
+    "lucide-react": "^1.70.0",
     "react": "latest",
     "react-dom": "latest",
+    "react-easy-crop": "^6.2.4",
+    "react-icons": "^5.7.0",
     "react-router-dom": "latest",
     "socket.io-client": "latest",
+    "sonner": "^2.0.8",
     "tailwindcss": "latest",
     "xlsx": "latest"
   },

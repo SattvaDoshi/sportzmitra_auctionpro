@@ -17,6 +17,8 @@ import {
   Settings,
   Bell,
   CircleHelp,
+  ClipboardList,
+  House
 } from "lucide-react";
 import LiveAuctionTicker from "./LiveAuction";
 
@@ -81,6 +83,19 @@ function useNavItems({ auctionId, organizationId, publicSlug }) {
         scope: "auction",
         external: true,
       },
+      {
+  label: "Registration Form",
+  icon: ClipboardList,
+  to: auctionId ? `${auctionBase}/registration-form` : "#",
+  scope: "auction",
+},
+{
+  label: "Home",
+  icon: House,
+  to: "/home",
+  scope: "global",
+  external: true,
+},
     ];
   }, [auctionId, organizationId, publicSlug]);
 }
