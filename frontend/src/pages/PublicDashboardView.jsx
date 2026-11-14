@@ -35,6 +35,66 @@ function getAge(p) {
   return a === undefined || a === null || a === "" ? "-" : a;
 }
 
+/* ── Dashboard theme palette map ───────────────────────────────────────────── */
+const THEME_PALETTES = {
+  blue: {
+    bgClass: "bg-slate-100/70",
+    bgStyle: { backgroundImage: "url('/publicDashboard.png')" },
+    tabActive: "bg-[#EC008C] text-white shadow-md shadow-[#EC008C]/20",
+    tabInactive: "text-slate-500 hover:bg-slate-100",
+    tabFocus: "focus-visible:ring-[#EC008C]",
+    searchFocus: "focus:border-[#EC008C]",
+    catFocus: "focus:border-[#EC008C]",
+    sortFocus: "focus:border-[#EC008C]",
+    cardHover: "hover:border-[#8DC63F]",
+    photoRing: "hover:ring-2 hover:ring-[#EC008C]/60",
+    photoFocus: "focus-visible:ring-2 focus-visible:ring-[#EC008C]",
+    priceColor: "text-[#629221]",
+  },
+  green: {
+    bgClass: "bg-emerald-900/30",
+    bgStyle: { background: "linear-gradient(135deg, #071a0d 0%, #0d2e14 50%, #041008 100%)" },
+    tabActive: "bg-emerald-600 text-white shadow-md shadow-emerald-600/20",
+    tabInactive: "text-slate-500 hover:bg-emerald-50",
+    tabFocus: "focus-visible:ring-emerald-500",
+    searchFocus: "focus:border-emerald-500",
+    catFocus: "focus:border-emerald-500",
+    sortFocus: "focus:border-emerald-500",
+    cardHover: "hover:border-emerald-500",
+    photoRing: "hover:ring-2 hover:ring-emerald-500/60",
+    photoFocus: "focus-visible:ring-2 focus-visible:ring-emerald-500",
+    priceColor: "text-emerald-600",
+  },
+  crimson: {
+    bgClass: "bg-red-950/30",
+    bgStyle: { background: "linear-gradient(135deg, #1a0505 0%, #2d0a0a 50%, #100202 100%)" },
+    tabActive: "bg-red-600 text-white shadow-md shadow-red-600/20",
+    tabInactive: "text-slate-500 hover:bg-red-50",
+    tabFocus: "focus-visible:ring-red-500",
+    searchFocus: "focus:border-red-500",
+    catFocus: "focus:border-red-500",
+    sortFocus: "focus:border-red-500",
+    cardHover: "hover:border-orange-500",
+    photoRing: "hover:ring-2 hover:ring-red-500/60",
+    photoFocus: "focus-visible:ring-2 focus-visible:ring-red-500",
+    priceColor: "text-orange-600",
+  },
+  midnight: {
+    bgClass: "bg-violet-950/30",
+    bgStyle: { background: "linear-gradient(135deg, #0d0520 0%, #1a0a38 50%, #07021a 100%)" },
+    tabActive: "bg-violet-600 text-white shadow-md shadow-violet-600/20",
+    tabInactive: "text-slate-500 hover:bg-violet-50",
+    tabFocus: "focus-visible:ring-violet-500",
+    searchFocus: "focus:border-violet-500",
+    catFocus: "focus:border-violet-500",
+    sortFocus: "focus:border-violet-500",
+    cardHover: "hover:border-violet-500",
+    photoRing: "hover:ring-2 hover:ring-violet-500/60",
+    photoFocus: "focus-visible:ring-2 focus-visible:ring-violet-500",
+    priceColor: "text-violet-600",
+  },
+};
+
 export default function PublicDashboardView() {
   const { publicSlug } = useParams();
   const [data, setData] = useState(null);
@@ -218,6 +278,9 @@ export default function PublicDashboardView() {
 
   const { auction, dashboardSummary = {} } = data;
 
+  // Resolve active theme palette
+  const palette = THEME_PALETTES[data.dashboard_theme] ?? THEME_PALETTES.blue;
+
   // Same short labels on mobile, tablet and laptop
   const tabDefs = [
     { key: "teams", label: "Teams", Icon: Shield, count: null },
@@ -230,8 +293,8 @@ export default function PublicDashboardView() {
 
   return (
     <div
-      className="min-h-screen bg-slate-100/70 bg-cover bg-fixed bg-center p-2.5 font-sans text-slate-800 selection:bg-[#EC008C] selection:text-white sm:p-5 lg:p-6"
-      style={{ backgroundImage: "url('/publicDashboard.png')" }}
+      className={`min-h-screen ${palette.bgClass} bg-cover bg-fixed bg-center p-2.5 font-sans text-slate-800 selection:bg-[#EC008C] selection:text-white sm:p-5 lg:p-6`}
+      style={palette.bgStyle}
     >
       <div className="mx-auto max-w-7xl">
         <AuctionHero
@@ -254,8 +317,8 @@ export default function PublicDashboardView() {
                   onClick={() => setActiveTab(key)}
                   className={`flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-1 py-2 text-[11px] font-black tracking-tight transition sm:px-4 sm:py-2.5 sm:text-sm ${
                     activeTab === key
-                      ? "bg-[#EC008C] text-white shadow-md shadow-[#EC008C]/20"
-                      : "text-slate-500 hover:bg-slate-100"
+                      ? palette.tabActive
+                      : palette.tabInactive
                   }`}
                 >
                   <Icon size={14} className="hidden shrink-0 sm:block" />
@@ -271,7 +334,7 @@ export default function PublicDashboardView() {
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-bold text-slate-700 outline-none focus:border-[#EC008C] sm:w-auto sm:px-3"
+                  className={`w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-bold text-slate-700 outline-none ${palette.catFocus} sm:w-auto sm:px-3`}
                 >
                   {categories.map((c) => (
                     <option key={c} value={c}>
@@ -285,7 +348,7 @@ export default function PublicDashboardView() {
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value)}
-                  className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-bold text-slate-700 outline-none focus:border-[#EC008C] sm:w-auto sm:px-3"
+                  className={`w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-bold text-slate-700 outline-none ${palette.sortFocus} sm:w-auto sm:px-3`}
                 >
                   <option value="NAME_ASC">Name (A-Z)</option>
                   <option value="NAME_DESC">Name (Z-A)</option>
@@ -301,7 +364,7 @@ export default function PublicDashboardView() {
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={activeTab === "teams" ? "Search team..." : "Search player..."}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs font-semibold text-slate-700 placeholder-slate-400 outline-none focus:border-[#EC008C] focus:bg-white"
+                  className={`w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs font-semibold text-slate-700 placeholder-slate-400 outline-none ${palette.searchFocus} focus:bg-white`}
                 />
               </div>
             </div>
@@ -314,19 +377,21 @@ export default function PublicDashboardView() {
               auction={data.auction}
               soldPlayers={data.soldPlayers || []}
               onViewTeam={setViewingTeam}
+              palette={palette}
             />
           )}
           {activeTab === "sold" && (
-            <PlayerList rows={sortRows(filterRows(data.soldPlayers))} type="sold" onPhotoClick={setPreviewPlayer} />
+            <PlayerList rows={sortRows(filterRows(data.soldPlayers))} type="sold" onPhotoClick={setPreviewPlayer} palette={palette} />
           )}
           {activeTab === "unsold" && (
-            <PlayerList rows={sortRows(filterRows(data.unsoldPlayers))} type="unsold" onPhotoClick={setPreviewPlayer} />
+            <PlayerList rows={sortRows(filterRows(data.unsoldPlayers))} type="unsold" onPhotoClick={setPreviewPlayer} palette={palette} />
           )}
           {activeTab === "pending" && (
             <PlayerList
               rows={sortRows(filterRows(data.pendingPlayers))}
               type="pending"
               onPhotoClick={setPreviewPlayer}
+              palette={palette}
             />
           )}
           {activeTab === "category" && <CategorySummary rows={data.categorySummary || []} />}
@@ -388,7 +453,7 @@ function TeamsGrid({ rows = [], auction, soldPlayers = [], onViewTeam }) {
 
 /* Photo avatar. When a photo exists and onClick is passed, it opens the big view.
    sizes: xs / sm are square, lg is a portrait photo used on the player cards. */
-function SquareAvatar({ name, photoUrl, size = "sm", onClick }) {
+function SquareAvatar({ name, photoUrl, size = "sm", onClick, palette }) {
   const sizes = {
     xs: "h-8 w-8",
     sm: "h-10 w-10",
@@ -399,6 +464,8 @@ function SquareAvatar({ name, photoUrl, size = "sm", onClick }) {
   const radius = size === "lg" ? "rounded-lg" : "rounded-md";
   const photo = getImageUrl(photoUrl);
   const [failed, setFailed] = useState(false);
+  const ringCls = palette?.photoRing ?? "hover:ring-2 hover:ring-[#EC008C]/60";
+  const focusCls = palette?.photoFocus ?? "focus-visible:ring-2 focus-visible:ring-[#EC008C]";
 
   if (photo && !failed) {
     const img = (
@@ -407,7 +474,7 @@ function SquareAvatar({ name, photoUrl, size = "sm", onClick }) {
         alt={name || "Player"}
         draggable="false"
         className={`${cls} shrink-0 ${radius} border border-slate-200 object-cover object-top ${
-          onClick ? "cursor-zoom-in transition hover:ring-2 hover:ring-[#EC008C]/60" : ""
+          onClick ? `cursor-zoom-in transition ${ringCls}` : ""
         }`}
         onError={() => setFailed(true)}
       />
@@ -417,7 +484,7 @@ function SquareAvatar({ name, photoUrl, size = "sm", onClick }) {
         type="button"
         onClick={onClick}
         aria-label={`View ${name || "player"} photo`}
-        className={`shrink-0 ${radius} focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EC008C]`}
+        className={`shrink-0 ${radius} focus:outline-none ${focusCls}`}
       >
         {img}
       </button>
@@ -492,13 +559,13 @@ function PhotoLightbox({ player, onClose }) {
 
 /* Sold / Unsold / Pending: photo on the left, player properties on the right.
    Grid: 1 col on mobile, 2 on tablet, 3 on small laptop, 4 on laptop and up. */
-function PlayerList({ rows = [], type, onPhotoClick }) {
+function PlayerList({ rows = [], type, onPhotoClick, palette }) {
   if (!rows.length) return <Empty text="No player data matching criteria" />;
 
   return (
     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3">
       {rows.map((p) => (
-        <PlayerCard key={p.id} p={p} type={type} onPhotoClick={onPhotoClick} />
+        <PlayerCard key={p.id} p={p} type={type} onPhotoClick={onPhotoClick} palette={palette} />
       ))}
     </div>
   );
@@ -507,20 +574,23 @@ function PlayerList({ rows = [], type, onPhotoClick }) {
 /* Compact card: photo on the left, all properties on the right.
    - Price is always shown fully on one line (no mid-number truncation).
    - "Acquired By" team name wraps to a second line instead of clipping. */
-function PlayerCard({ p, type, onPhotoClick }) {
+function PlayerCard({ p, type, onPhotoClick, palette }) {
   const isSold = type === "sold";
   const isPending = type === "pending";
   const age = getAge(p);
   const labelCls = "shrink-0 text-[8px] font-black uppercase tracking-wider text-slate-400 sm:text-[9px]";
+  const p_cardHover = palette?.cardHover ?? "hover:border-[#8DC63F]";
+  const p_priceColor = palette?.priceColor ?? "text-[#629221]";
 
   return (
-    <div className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-2 shadow-sm transition hover:border-[#8DC63F] sm:p-2.5">
+    <div className={`flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-2 shadow-sm transition ${p_cardHover} sm:p-2.5`}>
       {/* Photo (left) — fixed width so it never shrinks */}
       <SquareAvatar
         name={p.player_name}
         photoUrl={p.photo_url}
         size="lg"
         onClick={onPhotoClick ? () => onPhotoClick(p) : undefined}
+        palette={palette}
       />
 
       {/* Properties (right) */}
@@ -542,7 +612,7 @@ function PlayerCard({ p, type, onPhotoClick }) {
           {/* Price — shrink-0 on value so number is never cut mid-digit */}
           <div className="flex items-baseline justify-between gap-1">
             <span className={labelCls}>{isSold ? "Final Points" : "Base Points"}</span>
-            <span className="shrink-0 font-black text-sm text-[#629221]">
+            <span className={`shrink-0 font-black text-sm ${p_priceColor}`}>
               {money(isSold ? p.sold_price : p.base_price)}
             </span>
           </div>

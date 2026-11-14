@@ -105,6 +105,19 @@ router.get("/auction/:publicSlug/dashboard", async (req, res) => {
     const snapshot = await getCachedSnapshot(auctionId);
     snapshot.viewerCount = getViewerCount(auctionId);
 
+    // Attach dashboard_theme from settings_json
+    try {
+      const [[aRow]] = await pool.query(
+        `SELECT settings_json FROM auctions WHERE id = ? LIMIT 1`,
+        [auctionId]
+      );
+      let settings = {};
+      try { settings = JSON.parse(aRow?.settings_json || "{}"); } catch (_) {}
+      snapshot.dashboard_theme = settings.dashboard_theme ?? "blue";
+    } catch (_) {
+      snapshot.dashboard_theme = "blue";
+    }
+
     res.json(snapshot);
   } catch (error) {
     console.error("public dashboard error", error);

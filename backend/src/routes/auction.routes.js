@@ -942,4 +942,142 @@ router.get(
   }
 );
 
+// ── Registration Form ─────────────────────────────────────────────────────────
+// GET  /api/auctions/:auctionId/registration-form
+router.get(
+  "/:auctionId/registration-form",
+  authMiddleware,
+  requireRole("AUCTION_ADMIN", "SUPER_ADMIN"),
+  async (req, res) => {
+    try {
+      const auctionId = Number(req.params.auctionId);
+      const hasAccess = await userHasAuctionAccess(req.user, auctionId);
+      if (!hasAccess) return res.status(403).json({ message: "Access denied" });
+
+      const [[row]] = await pool.query(
+        `SELECT settings_json FROM auctions WHERE id = ? AND COALESCE(is_deleted,0) = 0 LIMIT 1`,
+        [auctionId]
+      );
+      if (!row) return res.status(404).json({ message: "Auction not found" });
+
+      let settings = {};
+      try { settings = JSON.parse(row.settings_json || "{}"); } catch (_) {}
+
+      res.json({
+        fields: settings.registration_form_fields ?? null,
+        is_open: settings.registration_form_open ?? true,
+      });
+    } catch (error) {
+      console.error("get registration-form error", error);
+      sendError(res, error);
+    }
+  }
+);
+
+// PUT /api/auctions/:auctionId/registration-form
+router.put(
+  "/:auctionId/registration-form",
+  authMiddleware,
+  requireRole("AUCTION_ADMIN", "SUPER_ADMIN"),
+  async (req, res) => {
+    try {
+      const auctionId = Number(req.params.auctionId);
+      const hasAccess = await userHasAuctionAccess(req.user, auctionId);
+      if (!hasAccess) return res.status(403).json({ message: "Access denied" });
+
+      const { fields, is_open } = req.body;
+
+      // Read existing settings_json and merge
+      const [[row]] = await pool.query(
+        `SELECT settings_json FROM auctions WHERE id = ? AND COALESCE(is_deleted,0) = 0 LIMIT 1`,
+        [auctionId]
+      );
+      if (!row) return res.status(404).json({ message: "Auction not found" });
+
+      let settings = {};
+      try { settings = JSON.parse(row.settings_json || "{}"); } catch (_) {}
+
+      settings.registration_form_fields = fields ?? settings.registration_form_fields ?? null;
+      settings.registration_form_open = is_open !== undefined ? Boolean(is_open) : (settings.registration_form_open ?? true);
+
+      await pool.query(
+        `UPDATE auctions SET settings_json = ?, updated_at = NOW() WHERE id = ?`,
+        [JSON.stringify(settings), auctionId]
+      );
+
+      res.json({ message: "Registration form saved." });
+    } catch (error) {
+      console.error("put registration-form error", error);
+      sendError(res, error);
+    }
+  }
+);
+
+// ── Dashboard Theme ───────────────────────────────────────────────────────────
+// GET  /api/auctions/:auctionId/dashboard-theme
+router.get(
+  "/:auctionId/dashboard-theme",
+  authMiddleware,
+  requireRole("AUCTION_ADMIN", "SUPER_ADMIN"),
+  async (req, res) => {
+    try {
+      const auctionId = Number(req.params.auctionId);
+      const hasAccess = await userHasAuctionAccess(req.user, auctionId);
+      if (!hasAccess) return res.status(403).json({ message: "Access denied" });
+
+      const [[row]] = await pool.query(
+        `SELECT settings_json FROM auctions WHERE id = ? AND COALESCE(is_deleted,0) = 0 LIMIT 1`,
+        [auctionId]
+      );
+      if (!row) return res.status(404).json({ message: "Auction not found" });
+
+      let settings = {};
+      try { settings = JSON.parse(row.settings_json || "{}"); } catch (_) {}
+
+      res.json({ theme: settings.dashboard_theme ?? "blue" });
+    } catch (error) {
+      console.error("get dashboard-theme error", error);
+      sendError(res, error);
+    }
+  }
+);
+
+// PUT /api/auctions/:auctionId/dashboard-theme
+router.put(
+  "/:auctionId/dashboard-theme",
+  authMiddleware,
+  requireRole("AUCTION_ADMIN", "SUPER_ADMIN"),
+  async (req, res) => {
+    try {
+      const auctionId = Number(req.params.auctionId);
+      const hasAccess = await userHasAuctionAccess(req.user, auctionId);
+      if (!hasAccess) return res.status(403).json({ message: "Access denied" });
+
+      const VALID_THEMES = ["blue", "green", "crimson", "midnight"];
+      const theme = VALID_THEMES.includes(req.body.theme) ? req.body.theme : "blue";
+
+      const [[row]] = await pool.query(
+        `SELECT settings_json FROM auctions WHERE id = ? AND COALESCE(is_deleted,0) = 0 LIMIT 1`,
+        [auctionId]
+      );
+      if (!row) return res.status(404).json({ message: "Auction not found" });
+
+      let settings = {};
+      try { settings = JSON.parse(row.settings_json || "{}"); } catch (_) {}
+
+      settings.dashboard_theme = theme;
+
+      await pool.query(
+        `UPDATE auctions SET settings_json = ?, updated_at = NOW() WHERE id = ?`,
+        [JSON.stringify(settings), auctionId]
+      );
+
+      res.json({ message: "Theme saved.", theme });
+    } catch (error) {
+      console.error("put dashboard-theme error", error);
+      sendError(res, error);
+    }
+  }
+);
+
 module.exports = router;
