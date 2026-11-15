@@ -49,7 +49,6 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [tab, setTab] = useState("MOBILE"); // MOBILE or ADMIN
   const [rememberMe, setRememberMe] = useState(false);
   const [auctionTab, setAuctionTab] = useState("ONGOING"); // ONGOING or UPCOMING
   const [auctions, setAuctions] = useState([]);
@@ -120,7 +119,10 @@ function handleAuctionCardClick(item) {
       setMessage("");
       const cleanMobile = mobile.trim();
       if (!cleanMobile) return setError("Please enter a valid mobile number");
-      const res = await api.post("/auth/send-otp", { mobile: cleanMobile });
+      const res = await api.post("/auth/send-otp", {
+        mobile: cleanMobile,
+        portal: "PLAYER",
+      });
       setMobile(cleanMobile);
       setOtpSent(true);
       if (rememberMe) localStorage.setItem("rememberedMobile", cleanMobile);
@@ -148,10 +150,12 @@ function handleAuctionCardClick(item) {
       const res = await api.post("/auth/verify-otp", {
         mobile: cleanMobile,
         otp: cleanOtp,
+        portal: "PLAYER",
       });
       localStorage.setItem("token", res.data.token);
       localStorage.setItem("user", JSON.stringify(res.data.user));
       if (res.data.user.role === "SUPER_ADMIN") navigate("/super-admin");
+      else if (res.data.user.role === "PLAYER") navigate("/player/dashboard");
       else navigate("/select-organization");
     } catch (err) {
       setError(err.response?.data?.message || "Login verification failed");
@@ -277,39 +281,15 @@ function handleAuctionCardClick(item) {
       <div className="flex w-full justify-center lg:w-[48%] lg:justify-end">
   <div className="w-full max-w-xl rounded-3xl bg-white/90 p-7 shadow-xl backdrop-blur-lg sm:p-9 lg:p-10">
               <div className="mb-5">
-                <span className="text-xs text-slate-400">Welcome to</span>
+                <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-pink-50 px-3 py-1 text-[11px] font-bold text-[#EC008C] ring-1 ring-[#EC008C]/20">
+                  <span>🏏 Player & User Portal</span>
+                </div>
                 <h2 className="text-2xl font-black text-slate-900">
-                  Sportz<span className="text-[#8DC63F]">Mitra</span>
+                  Player <span className="text-[#EC008C]">Login</span>
                 </h2>
-                <p className="mt-1 text-xs text-slate-400">
-                  Log in to continue and start bidding.
+                <p className="mt-1 text-xs text-slate-500">
+                  Enter your mobile number to view your profile, auctions, and manage RSVP.
                 </p>
-              </div>
-
-              {/* Login Method Tabs */}
-              <div className="mb-5 flex border-b border-slate-200 text-xs font-bold">
-                <button
-                  type="button"
-                  onClick={() => setTab("MOBILE")}
-                  className={`flex-1 pb-2 transition-colors ${
-                    tab === "MOBILE"
-                      ? "border-b-2 border-[#EC008C] text-[#EC008C]"
-                      : "text-slate-400 hover:text-slate-600"
-                  }`}
-                >
-                  Auction Login
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab("ADMIN")}
-                  className={`flex-1 pb-2 transition-colors ${
-                    tab === "ADMIN"
-                      ? "border-b-2 border-[#EC008C] text-[#EC008C]"
-                      : "text-slate-400 hover:text-slate-600"
-                  }`}
-                >
-                  Super Admin Login
-                </button>
               </div>
 
               <form onSubmit={submit} className="space-y-3.5">
@@ -407,7 +387,21 @@ function handleAuctionCardClick(item) {
                 </button>
               </form>
 
-              <p className="mt-5 text-center text-[10px] text-slate-400">
+              {/* Admin Portal Redirection Banner */}
+              <div className="mt-5 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-3.5 text-center shadow-inner">
+                <p className="text-[11px] font-medium text-slate-500">
+                  Are you an Auction Host or Super Admin?
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate("/admin/login")}
+                  className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-bold text-[#EC008C] hover:text-[#d4007d] hover:underline"
+                >
+                  Admin Portal Login <ArrowRight size={13} />
+                </button>
+              </div>
+
+              <p className="mt-4 text-center text-[10px] text-slate-400">
                 By logging in, you agree to our{" "}
                 <a href="#terms" className="underline hover:text-slate-600">
                   Terms of Service

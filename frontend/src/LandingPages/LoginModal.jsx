@@ -84,6 +84,20 @@ export default function LoginModal({ open, onClose }) {
                                     />
                                 </motion.button>
                             </div>
+                            <div className="mt-4 pt-3 border-t border-slate-100 flex flex-col items-center gap-2 text-center">
+                                <a
+                                    href="/admin/login"
+                                    className="text-xs font-semibold text-[#e5215f] hover:underline inline-flex items-center gap-1"
+                                >
+                                    Already have a host or admin account? Admin Login &rarr;
+                                </a>
+                                <a
+                                    href="/login"
+                                    className="text-xs font-semibold text-slate-500 hover:text-slate-800 hover:underline inline-flex items-center gap-1"
+                                >
+                                    Player / Participant? Player Login &rarr;
+                                </a>
+                            </div>
                         </div>
                     </motion.div>
                 </motion.div>

@@ -1,14 +1,41 @@
 "use strict";
 
 const express = require("express");
+const multer = require("multer");
+const path = require("path");
+const jwt = require("jsonwebtoken");
 const pool = require("../config/db");
 const { mapPublicSnapshot } = require("../utils/spResults");
 const { sendError } = require("../utils/errors");
-const { getViewerCount } = require("../socket");
+const { getViewerCount, emitAuctionSnapshot, emitAuctionUpdate } = require("../socket");
 const { calculateMaxBids } = require("../utils/maxBid");
+const { processUploadedPlayerPhoto } = require("../utils/playerPhotoProcessor");
 const cache = require("../utils/snapshotCache");
 
 const router = express.Router();
+
+const allowedImageTypes = [
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/heic",
+  "image/heif",
+  "application/octet-stream",
+];
+
+const photoUpload = multer({
+  storage: multer.memoryStorage(),
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || "").toLowerCase();
+    const isAllowedExt = [".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif"].includes(ext);
+    const isAllowedMime = allowedImageTypes.includes(String(file.mimetype || "").toLowerCase());
+    if (isAllowedExt || isAllowedMime) return cb(null, true);
+    cb(new Error("Only JPG, PNG, WEBP, HEIC or HEIF images are allowed"));
+  },
+  limits: { fileSize: 15 * 1024 * 1024 },
+});
 
 /**
  * Resolve a publicSlug / auction_code → auctionId.
@@ -226,6 +253,446 @@ router.get("/auctions", async (req, res) => {
   } catch (error) {
     console.error("public auctions error", error);
     sendError(res, error);
+  }
+});
+
+// ── GET /api/public/registration/:publicSlug ──────────────────────────────────
+router.get("/registration/:publicSlug", async (req, res) => {
+  try {
+    const { publicSlug } = req.params;
+    const auctionId = await resolveAuctionId(publicSlug);
+    if (!auctionId) return res.status(404).json({ message: "Auction not found" });
+
+    const [[auction]] = await pool.query(
+      `SELECT a.id, a.auction_name, a.public_slug, a.auction_code, a.auction_logo_url,
+              a.venue, a.auction_date, a.status, a.settings_json, a.organization_id,
+              o.organization_name
+       FROM auctions a
+       LEFT JOIN organizations o ON o.id = a.organization_id
+       WHERE a.id = ? AND COALESCE(a.is_deleted, 0) = 0 LIMIT 1`,
+      [auctionId]
+    );
+
+    if (!auction) return res.status(404).json({ message: "Auction not found" });
+
+    let settings = {};
+    try { settings = JSON.parse(auction.settings_json || "{}"); } catch (_) {}
+
+    // Check optional authenticated user
+    let userProfile = null;
+    let existingRegistration = null;
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith("Bearer ")) {
+      try {
+        const decoded = jwt.verify(authHeader.split(" ")[1], process.env.JWT_SECRET);
+        if (decoded?.userId) {
+          const [[prof]] = await pool.query(
+            `SELECT * FROM player_profiles WHERE user_id = ? OR mobile = ? LIMIT 1`,
+            [decoded.userId, decoded.mobile || ""]
+          );
+          userProfile = prof || null;
+
+          const cleanMob = String(decoded.mobile || "").replace(/\D/g, "").slice(-10);
+          const [[regPlayer]] = await pool.query(
+            `SELECT id, player_name, status, category, player_role, sold_price, sold_team_id
+             FROM players 
+             WHERE auction_id = ? 
+               AND (user_id = ? OR (normalized_mobile IS NOT NULL AND RIGHT(normalized_mobile, 10) = ?))
+               AND COALESCE(is_deleted, 0) = 0
+             LIMIT 1`,
+            [auctionId, decoded.userId, cleanMob]
+          );
+          if (regPlayer) {
+            existingRegistration = {
+              is_registered: true,
+              player_id: regPlayer.id,
+              status: regPlayer.status,
+              category: regPlayer.category,
+              role: regPlayer.player_role,
+            };
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Categories
+    let categoryList = [];
+    try {
+      const [categories] = await pool.query(
+        `SELECT id, category_name FROM auction_categories WHERE auction_id = ? AND COALESCE(status, 'ACTIVE') = 'ACTIVE' ORDER BY display_order ASC, id ASC`,
+        [auctionId]
+      );
+      categoryList = categories.map((c) => c.category_name).filter(Boolean);
+    } catch (e) {
+      console.warn("Could not fetch auction_categories:", e.message);
+    }
+
+    res.json({
+      auction_id: auction.id,
+      auction_name: auction.auction_name,
+      organization_name: auction.organization_name,
+      auction_logo_url: auction.auction_logo_url,
+      venue: auction.venue,
+      auction_date: auction.auction_date,
+      status: auction.status,
+      is_open: settings.registration_form_open ?? true,
+      fields: settings.registration_form_fields ?? null,
+      theme: settings.dashboard_theme ?? "blue",
+      categories: categoryList,
+      user_profile: userProfile,
+      existing_registration: existingRegistration,
+    });
+  } catch (error) {
+    console.error("get public registration error", error);
+    sendError(res, error);
+  }
+});
+
+// ── POST /api/public/registration/:publicSlug/photo ───────────────────────────
+router.post(
+  "/registration/:publicSlug/photo",
+  photoUpload.single("photo"),
+  async (req, res) => {
+    try {
+      if (!req.file) return res.status(400).json({ message: "Photo file is required" });
+      const processed = await processUploadedPlayerPhoto(req, req.file);
+      res.json({
+        message: "Photo uploaded and processed successfully",
+        ...processed,
+      });
+    } catch (error) {
+      console.error("public photo upload error", error);
+      sendError(res, error);
+    }
+  }
+);
+
+// ── POST /api/public/registration/:publicSlug ─────────────────────────────────
+router.post("/registration/:publicSlug", async (req, res) => {
+  const conn = await pool.getConnection();
+  try {
+    const { publicSlug } = req.params;
+    const auctionId = await resolveAuctionId(publicSlug);
+    if (!auctionId) return res.status(404).json({ message: "Auction not found" });
+
+    const [[auction]] = await conn.query(
+      `SELECT id, organization_id, auction_name, status, settings_json, default_base_price 
+       FROM auctions WHERE id = ? AND COALESCE(is_deleted,0) = 0 LIMIT 1`,
+      [auctionId]
+    );
+    if (!auction) return res.status(404).json({ message: "Auction not found" });
+
+    let settings = {};
+    try { settings = JSON.parse(auction.settings_json || "{}"); } catch (_) {}
+    if (settings.registration_form_open === false) {
+      return res.status(400).json({ message: "Registrations for this auction are currently closed." });
+    }
+
+    const { values } = req.body;
+    if (!values || typeof values !== "object") {
+      return res.status(400).json({ message: "Form values are required" });
+    }
+
+    const playerName = String(values.player_name || "").trim();
+    const playerMobile = String(values.player_mobile || "").trim();
+    if (!playerName) return res.status(400).json({ message: "Player name is required" });
+    if (!playerMobile) return res.status(400).json({ message: "Mobile number is required" });
+
+    const cleanMobile = playerMobile.replace(/\D/g, "").slice(-10);
+    if (cleanMobile.length < 10) {
+      return res.status(400).json({ message: "Please enter a valid 10-digit mobile number" });
+    }
+
+    const playerEmail = values.player_email ? String(values.player_email).trim() : null;
+    const playerRole = values.player_role ? String(values.player_role).trim() : "All-Rounder";
+
+    // 1. Resolve category & base price from auction configuration
+    const [auctionCats] = await conn.query(
+      `SELECT id, category_name, base_price, bid_increment 
+       FROM auction_categories 
+       WHERE auction_id = ? AND COALESCE(status, 'ACTIVE') = 'ACTIVE' 
+       ORDER BY display_order ASC, id ASC`,
+      [auctionId]
+    );
+
+    let rawCategory = values.category ? String(values.category).trim() : "";
+    let matchedCat = null;
+    if (rawCategory && auctionCats.length > 0) {
+      matchedCat = auctionCats.find(
+        (c) => c.category_name.trim().toLowerCase() === rawCategory.toLowerCase()
+      );
+    }
+    if (!matchedCat && auctionCats.length > 0) {
+      matchedCat = auctionCats[0];
+    }
+
+    const category = matchedCat ? matchedCat.category_name : (rawCategory || "A");
+
+    // Base price hierarchy:
+    // User input (>0) -> Category base_price -> Auction default_base_price -> other players in auction
+    let basePrice = Number(values.base_price || 0);
+    if (!basePrice || basePrice <= 0) {
+      if (matchedCat && Number(matchedCat.base_price) > 0) {
+        basePrice = Number(matchedCat.base_price);
+      } else if (Number(auction.default_base_price) > 0) {
+        basePrice = Number(auction.default_base_price);
+      } else {
+        const [[catPriceRow]] = await conn.query(
+          `SELECT base_price FROM players 
+           WHERE auction_id = ? AND category = ? AND base_price > 0 LIMIT 1`,
+          [auctionId, category]
+        );
+        if (catPriceRow?.base_price > 0) {
+          basePrice = Number(catPriceRow.base_price);
+        } else {
+          const [[anyPriceRow]] = await conn.query(
+            `SELECT base_price FROM players WHERE auction_id = ? AND base_price > 0 LIMIT 1`,
+            [auctionId]
+          );
+          basePrice = Number(anyPriceRow?.base_price || 0);
+        }
+      }
+    }
+
+    const tshirtSize = values.tshirt_size ? String(values.tshirt_size).trim() : null;
+    const age = values.age ? Number(values.age) : null;
+    const area = values.area ? String(values.area).trim() : null;
+    const previousTeam = values.previous_team ? String(values.previous_team).trim() : "NA";
+    const battingStyle = values.batting_style ? String(values.batting_style).trim() : null;
+    const bowlingStyle = values.bowling_style ? String(values.bowling_style).trim() : null;
+    const photoUrl = values.photo_url || null;
+    const originalPhotoUrl = values.original_photo_url || null;
+    const serialNumber = values.serial_number ? String(values.serial_number).trim() : null;
+
+    // Collect custom fields into extra_data
+    const standardKeys = new Set([
+      "player_name", "player_mobile", "player_email", "player_role", "category",
+      "base_price", "tshirt_size", "age", "area", "previous_team",
+      "batting_style", "bowling_style", "photo_url", "original_photo_url",
+      "serial_number", "photo_processing_status", "photo_processing_mode"
+    ]);
+    const extraData = {};
+    for (const [k, v] of Object.entries(values)) {
+      if (!standardKeys.has(k) && v !== undefined && v !== null && v !== "") {
+        extraData[k] = v;
+      }
+    }
+
+    await conn.beginTransaction();
+
+    // 1. Ensure user account exists
+    let userId = null;
+    const [existingUsers] = await conn.query(
+      `SELECT u.id, u.name, u.mobile, u.email, ur.role 
+       FROM users u
+       LEFT JOIN user_roles ur ON ur.user_id = u.id
+       WHERE u.mobile = ? OR RIGHT(u.mobile, 10) = ? LIMIT 1`,
+      [playerMobile, cleanMobile]
+    );
+
+    if (existingUsers.length > 0) {
+      userId = existingUsers[0].id;
+      await conn.query(
+        `UPDATE users SET name = COALESCE(?, name), email = COALESCE(?, email), updated_at = NOW() WHERE id = ?`,
+        [playerName, playerEmail, userId]
+      );
+      if (!existingUsers[0].role) {
+        await conn.query(`INSERT INTO user_roles (user_id, role) VALUES (?, 'PLAYER')`, [userId]);
+      }
+    } else {
+      const [uRes] = await conn.query(
+        `INSERT INTO users (name, mobile, email, status, is_mobile_verified, created_at, updated_at)
+         VALUES (?, ?, ?, 'ACTIVE', 1, NOW(), NOW())`,
+        [playerName, playerMobile, playerEmail]
+      );
+      userId = uRes.insertId;
+      await conn.query(`INSERT INTO user_roles (user_id, role) VALUES (?, 'PLAYER')`, [userId]);
+    }
+
+    // 2. Upsert player_profiles
+    const [existingProf] = await conn.query(
+      `SELECT id FROM player_profiles WHERE user_id = ? OR RIGHT(normalized_mobile, 10) = ? LIMIT 1`,
+      [userId, cleanMobile]
+    );
+
+    if (existingProf.length > 0) {
+      await conn.query(
+        `UPDATE player_profiles SET
+           user_id = ?,
+           player_name = ?,
+           mobile = ?,
+           normalized_mobile = ?,
+           email = COALESCE(?, email),
+           photo_url = COALESCE(?, photo_url),
+           original_photo_url = COALESCE(?, original_photo_url),
+           category = COALESCE(?, category),
+           player_role = COALESCE(?, player_role),
+           batting_style = COALESCE(?, batting_style),
+           bowling_style = COALESCE(?, bowling_style),
+           base_price = GREATEST(base_price, ?),
+           tshirt_size = COALESCE(?, tshirt_size),
+           age = COALESCE(?, age),
+           area = COALESCE(?, area),
+           previous_team = COALESCE(?, previous_team),
+           extra_data = ?,
+           updated_at = NOW()
+         WHERE id = ?`,
+        [
+          userId, playerName, playerMobile, cleanMobile, playerEmail,
+          photoUrl, originalPhotoUrl, category, playerRole, battingStyle, bowlingStyle,
+          basePrice, tshirtSize, age, area, previousTeam,
+          Object.keys(extraData).length > 0 ? JSON.stringify(extraData) : null,
+          existingProf[0].id
+        ]
+      );
+    } else {
+      await conn.query(
+        `INSERT INTO player_profiles
+         (user_id, player_name, mobile, normalized_mobile, email, photo_url, original_photo_url,
+          category, player_role, batting_style, bowling_style, base_price, tshirt_size, age, area, previous_team, extra_data)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          userId, playerName, playerMobile, cleanMobile, playerEmail, photoUrl, originalPhotoUrl,
+          category, playerRole, battingStyle, bowlingStyle, basePrice, tshirtSize, age, area, previousTeam,
+          Object.keys(extraData).length > 0 ? JSON.stringify(extraData) : null
+        ]
+      );
+    }
+
+    // 3. Upsert into org_players for the organization
+    const orgId = auction.organization_id;
+    if (orgId) {
+      const [existingOrg] = await conn.query(
+        `SELECT id FROM org_players WHERE organization_id = ? AND (normalized_mobile = ? OR mobile = ?) LIMIT 1`,
+        [orgId, cleanMobile, playerMobile]
+      );
+      if (existingOrg.length > 0) {
+        await conn.query(
+          `UPDATE org_players SET
+             player_name = ?,
+             email = COALESCE(?, email),
+             photo_url = COALESCE(?, photo_url),
+             area = COALESCE(?, area),
+             default_role = COALESCE(?, default_role),
+             default_tshirt_size = COALESCE(?, default_tshirt_size),
+             updated_at = NOW()
+           WHERE id = ?`,
+          [playerName, playerEmail, photoUrl, area, playerRole, tshirtSize, existingOrg[0].id]
+        );
+      } else {
+        await conn.query(
+          `INSERT INTO org_players
+           (organization_id, player_name, mobile, normalized_mobile, email, photo_url, area, default_role, default_tshirt_size, created_source)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'FORM')`,
+          [orgId, playerName, playerMobile, cleanMobile, playerEmail, photoUrl, area, playerRole, tshirtSize]
+        );
+      }
+    }
+
+    // 4. Insert or update in players table for this auction
+    let playerId = null;
+    const [existingAuctionPlayer] = await conn.query(
+      `SELECT id, status FROM players 
+       WHERE auction_id = ? 
+         AND (user_id = ? OR (normalized_mobile IS NOT NULL AND RIGHT(normalized_mobile, 10) = ?))
+         AND COALESCE(is_deleted, 0) = 0
+       LIMIT 1`,
+      [auctionId, userId, cleanMobile]
+    );
+
+    if (existingAuctionPlayer.length > 0) {
+      playerId = existingAuctionPlayer[0].id;
+      await conn.query(
+        `UPDATE players SET
+           user_id = ?,
+           player_name = ?,
+           player_mobile = ?,
+           normalized_mobile = ?,
+           player_email = COALESCE(?, player_email),
+           photo_url = COALESCE(?, photo_url),
+           category = COALESCE(?, category),
+           player_role = COALESCE(?, player_role),
+           base_price = CASE WHEN status = 'SOLD' THEN base_price ELSE ? END,
+           tshirt_size = COALESCE(?, tshirt_size),
+           age = COALESCE(?, age),
+           area = COALESCE(?, area),
+           previous_team = COALESCE(?, previous_team),
+           batting_style = COALESCE(?, batting_style),
+           bowling_style = COALESCE(?, bowling_style),
+           serial_number = COALESCE(?, serial_number),
+           extra_data = COALESCE(?, extra_data),
+           updated_at = NOW()
+         WHERE id = ?`,
+        [
+          userId, playerName, playerMobile, cleanMobile, playerEmail, photoUrl,
+          category, playerRole, basePrice, tshirtSize, age, area, previousTeam,
+          battingStyle, bowlingStyle, serialNumber,
+          Object.keys(extraData).length > 0 ? JSON.stringify(extraData) : null,
+          playerId
+        ]
+      );
+    } else {
+      let finalSerial = serialNumber;
+      if (!finalSerial) {
+        const [[maxSerialRow]] = await conn.query(
+          `SELECT MAX(CAST(serial_number AS UNSIGNED)) AS max_s FROM players WHERE auction_id = ?`,
+          [auctionId]
+        );
+        finalSerial = String((maxSerialRow?.max_s || 0) + 1);
+      }
+
+      const [pRes] = await conn.query(
+        `INSERT INTO players
+         (auction_id, organization_id, user_id, serial_number, player_name, player_mobile, normalized_mobile,
+          player_email, photo_url, original_photo_url, category, player_role, base_price,
+          tshirt_size, age, area, previous_team, batting_style, bowling_style,
+          registration_source, status, extra_data)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'REGISTRATION_FORM', 'AVAILABLE', ?)`,
+        [
+          auctionId, orgId, userId, finalSerial, playerName, playerMobile, cleanMobile,
+          playerEmail, photoUrl, originalPhotoUrl, category, playerRole, basePrice,
+          tshirtSize, age, area, previousTeam, battingStyle, bowlingStyle,
+          Object.keys(extraData).length > 0 ? JSON.stringify(extraData) : null
+        ]
+      );
+      playerId = pRes.insertId;
+    }
+
+    await conn.commit();
+
+    cache.invalidate(auctionId);
+    if (typeof cache.del === "function") cache.del(`snapshot:${auctionId}`);
+    try {
+      emitAuctionSnapshot(auctionId);
+      emitAuctionUpdate(auctionId, { type: "PLAYER_REGISTERED", auctionId, playerId, playerName });
+    } catch (_) {}
+
+    const token = jwt.sign(
+      { userId, mobile: playerMobile, role: "PLAYER", name: playerName },
+      process.env.JWT_SECRET,
+      { expiresIn: "30d" }
+    );
+
+    const userObj = {
+      id: userId,
+      name: playerName,
+      mobile: playerMobile,
+      email: playerEmail,
+      role: "PLAYER",
+    };
+
+    res.json({
+      message: "Player registered successfully!",
+      player_id: playerId,
+      token,
+      user: userObj,
+    });
+  } catch (error) {
+    await conn.rollback();
+    console.error("public registration submit error", error);
+    sendError(res, error);
+  } finally {
+    conn.release();
   }
 });
 

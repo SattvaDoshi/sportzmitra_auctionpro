@@ -19,6 +19,7 @@ const organizationRoutes = require("./routes/organization.routes");
 const auctionRoutes = require("./routes/auction.routes");
 const teamRoutes = require("./routes/team.routes");
 const playerRoutes = require("./routes/player.routes");
+const playerDashboardRoutes = require("./routes/playerDashboard.routes");
 const liveRoutes = require("./routes/live.routes");
 const publicRoutes = require("./routes/public.routes");
 
@@ -156,6 +157,7 @@ app.use("/api/organizations", organizationRoutes);
 app.use("/api/auctions", auctionRoutes);
 app.use("/api/teams", teamRoutes);
 app.use("/api/players", playerRoutes);
+app.use("/api/player", playerDashboardRoutes);
 
 // ── Global error handler ──────────────────────────────────────────────────────
 app.use((err, _req, res, _next) => {

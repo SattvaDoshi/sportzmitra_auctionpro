@@ -458,19 +458,24 @@ export default function LiveControl() {
 
 
   const filteredPlayers = useMemo(() => {
-    // For category-wise auctions, show only players from the active category
-    const source =
-      isCategoryWise && activeCategory
-        ? eligiblePlayers.filter(
-            (p) =>
-              String(p.category || '').trim().toUpperCase() ===
-              String(activeCategory).trim().toUpperCase()
-          )
-        : eligiblePlayers;
-
     const q = manualPlayerSearch.trim();
-    if (!q) return source.slice(0, 20);
-    const matched = source.filter((p) => matchesPlayerSearch(p, q));
+
+    // When there is no search query: show players from the active category
+    if (!q) {
+      const source =
+        isCategoryWise && activeCategory
+          ? eligiblePlayers.filter(
+              (p) =>
+                String(p.category || '').trim().toUpperCase() ===
+                String(activeCategory).trim().toUpperCase()
+            )
+          : eligiblePlayers;
+      return source.slice(0, 20);
+    }
+
+    // When the user searches (by serial number, name, phone, etc.):
+    // Search across ALL eligible players so players from any category (e.g. #196 in Category B) are found immediately!
+    const matched = eligiblePlayers.filter((p) => matchesPlayerSearch(p, q));
     return sortPlayersBySearch(matched, q).slice(0, 20);
   }, [eligiblePlayers, manualPlayerSearch, isCategoryWise, activeCategory]);
 

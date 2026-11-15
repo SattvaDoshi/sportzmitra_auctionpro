@@ -1,15 +1,10 @@
-import { CalendarDays, CheckCircle2, Gavel, ImagePlus, MapPin, Send, Users } from "lucide-react";
+import { CalendarDays, CheckCircle2, ChevronRight, Gavel, ImagePlus, MapPin, Send, Sparkles, User, Users } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import api from "../api/api";
 import { FieldInput, mergeWithDefaults } from "./registrationShared";
 
-/* ───────────────────────────────────────────────────────────────────────
-   MOCK MODE: set to false once the backend exists.
-   While true, no API calls are made at all.
-   You can also force a theme via the URL: /register/anything?theme=green
-   ─────────────────────────────────────────────────────────────────────── */
-const MOCK_MODE = true;
+const MOCK_MODE = false;
 
 const MOCK_FORM = {
   auction_name: "BPL Season 9 Auction",
@@ -340,16 +335,37 @@ export default function PublicRegistration() {
     document.head.appendChild(link);
   }, []);
 
+  const navigate = useNavigate();
+
   useEffect(() => {
     async function load() {
-      if (MOCK_MODE) {
-        setForm(MOCK_FORM);
-        setLoading(false);
-        return;
-      }
       try {
-        const res = await api.get(`/public/registration/${publicSlug}`);
+        const token = localStorage.getItem("token");
+        const headers = token ? { Authorization: `Bearer ${token}` } : {};
+        const res = await api.get(`/public/registration/${publicSlug}`, { headers });
         setForm(res.data);
+
+        // Prepopulate values if authenticated user profile exists
+        if (res.data?.user_profile) {
+          const prof = res.data.user_profile;
+          setValues((prev) => ({
+            ...prev,
+            player_name: prev.player_name || prof.player_name || "",
+            player_mobile: prev.player_mobile || prof.mobile || "",
+            player_email: prev.player_email || prof.email || "",
+            photo_url: prev.photo_url || prof.photo_url || "",
+            original_photo_url: prev.original_photo_url || prof.original_photo_url || "",
+            category: prev.category || prof.category || "",
+            player_role: prev.player_role || prof.player_role || "",
+            tshirt_size: prev.tshirt_size || prof.tshirt_size || "",
+            age: prev.age || prof.age || "",
+            area: prev.area || prof.area || "",
+            previous_team: prev.previous_team || prof.previous_team || "",
+            batting_style: prev.batting_style || prof.batting_style || "",
+            bowling_style: prev.bowling_style || prof.bowling_style || "",
+            ...(prof.extra_data || {}),
+          }));
+        }
       } catch (err) {
         console.error("public registration load error", err);
         const status = err.response?.status;
@@ -370,10 +386,18 @@ export default function PublicRegistration() {
   const theme = PUBLIC_THEMES[themeId] || PUBLIC_THEMES.blue;
   const activeThemeId = PUBLIC_THEMES[themeId] ? themeId : "blue";
 
-  const fields = useMemo(
-    () => mergeWithDefaults(form?.fields).filter((f) => f.enabled),
-    [form]
-  );
+  const fields = useMemo(() => {
+    const raw = mergeWithDefaults(form?.fields).filter((f) => f.enabled);
+    if (form?.categories && form.categories.length > 0) {
+      return raw.map((f) => {
+        if (f.key === "category" && (!f.options || f.options.length === 0)) {
+          return { ...f, type: "select", options: form.categories };
+        }
+        return f;
+      });
+    }
+    return raw;
+  }, [form]);
 
   function setValue(key, v) {
     setValues((cur) => ({ ...cur, [key]: v }));
@@ -383,12 +407,6 @@ export default function PublicRegistration() {
     setUploadingPhoto(true);
     setError("");
     try {
-      if (MOCK_MODE) {
-        // Local preview only: nothing is uploaded anywhere
-        const dataUrl = await readFileAsDataUrl(file);
-        setValue("photo_url", dataUrl);
-        return;
-      }
       const fd = new FormData();
       fd.append("photo", file);
       const res = await api.post(`/public/registration/${publicSlug}/photo`, fd);
@@ -408,11 +426,10 @@ export default function PublicRegistration() {
     setError("");
     setSubmitting(true);
     try {
-      if (MOCK_MODE) {
-        await new Promise((r) => setTimeout(r, 600));
-        console.log("MOCK submit values:", values);
-      } else {
-        await api.post(`/public/registration/${publicSlug}`, { values });
+      const res = await api.post(`/public/registration/${publicSlug}`, { values });
+      if (res.data?.token) {
+        localStorage.setItem("token", res.data.token);
+        localStorage.setItem("user", JSON.stringify(res.data.user));
       }
       setDone(true);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -432,37 +449,56 @@ export default function PublicRegistration() {
   return (
     <div className="min-h-screen px-4 py-8 font-sans text-white sm:py-12" style={pageStyle}>
       <div className="mx-auto w-full max-w-7xl">
-        {/* Mock-mode theme switcher (remove with MOCK_MODE) */}
-        {MOCK_MODE && (
-          <div className="mx-auto mb-6 flex max-w-2xl flex-wrap items-center justify-center gap-2 rounded-xl border border-white/15 bg-black/30 px-3 py-2 backdrop-blur-sm">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-white/60">Demo theme</span>
-            {Object.entries(PUBLIC_THEMES).map(([id, t]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setThemeOverride(id)}
-                className="rounded-full px-3 py-1 text-[11px] font-bold transition"
-                style={
-                  activeThemeId === id
-                    ? { background: t.accent, color: "#04121f" }
-                    : { background: "rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.7)" }
-                }
-              >
-                {t.name}
-              </button>
-            ))}
-          </div>
-        )}
-
         {/* Header */}
-        <div className="mb-8 text-center">
+        <div className="mb-6 text-center">
           <div className="text-[11px] font-bold uppercase tracking-[0.14em]" style={{ color: theme.accent }}>
             Player Registration
           </div>
           <h1 className="mt-1 text-2xl font-black tracking-tight sm:text-4xl">
             {form?.auction_name || "Auction"}
           </h1>
+          {form?.organization_name && (
+            <p className="mt-1 text-xs text-white/60">Organized by {form.organization_name}</p>
+          )}
         </div>
+
+        {/* Existing registration or profile banner */}
+        {!done && !isClosed && form?.existing_registration?.is_registered && (
+          <div
+            className="mx-auto mb-6 flex max-w-3xl flex-col gap-2 rounded-2xl border p-4 backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between"
+            style={{ background: `${theme.accent}15`, borderColor: `${theme.accent}50` }}
+          >
+            <div className="flex items-center gap-3">
+              <CheckCircle2 size={20} style={{ color: theme.accent }} />
+              <div>
+                <p className="text-xs font-bold text-white sm:text-sm">
+                  You are already registered for this auction!
+                </p>
+                <p className="text-[11px] text-white/70">
+                  Current Status: <span className="font-bold text-white">{form.existing_registration.status}</span>. You can update your details below.
+                </p>
+              </div>
+            </div>
+            <Link
+              to="/player/dashboard"
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold shadow-sm"
+              style={{ background: theme.accent, color: "#04121f" }}
+            >
+              My Dashboard <ChevronRight size={14} />
+            </Link>
+          </div>
+        )}
+
+        {!done && !isClosed && form?.user_profile && !form?.existing_registration?.is_registered && (
+          <div
+            className="mx-auto mb-6 flex max-w-3xl items-center gap-3 rounded-2xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-sm"
+          >
+            <Sparkles size={18} style={{ color: theme.accent }} />
+            <p className="text-xs text-white/80">
+              Welcome back, <span className="font-bold text-white">{form.user_profile.player_name}</span>! We pre-filled your details from your profile. Review and submit to RSVP!
+            </p>
+          </div>
+        )}
 
         {/* Loading / closed / success states */}
         {(loading || done || isClosed) && (
@@ -473,16 +509,35 @@ export default function PublicRegistration() {
             {loading ? (
               <div className="p-10 text-center text-sm font-medium text-white/60">Loading…</div>
             ) : done ? (
-              <div className="flex flex-col items-center gap-3 p-10 text-center">
-                <CheckCircle2 size={44} style={{ color: theme.accent }} />
-                <h2 className="text-xl font-black">You're registered!</h2>
-                <p className="text-sm text-white/60">The organizers have received your details.</p>
-                <button
-                  onClick={() => { setValues({}); setDone(false); }}
-                  className="mt-2 rounded-xl border border-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/10"
+              <div className="flex flex-col items-center gap-4 p-8 text-center sm:p-10">
+                <div
+                  className="flex h-16 w-16 items-center justify-center rounded-full shadow-lg"
+                  style={{ background: theme.accent, color: "#04121f" }}
                 >
-                  Register another player
-                </button>
+                  <CheckCircle2 size={36} strokeWidth={2.5} />
+                </div>
+                <div>
+                  <h2 className="text-2xl font-black sm:text-3xl">You're in the Auction! 🎉</h2>
+                  <p className="mt-2 text-sm text-white/70 max-w-md">
+                    Your registration for <span className="font-bold text-white">{form?.auction_name}</span> is confirmed and your profile is saved.
+                  </p>
+                </div>
+                <div className="mt-4 flex flex-col gap-3 w-full max-w-sm">
+                  <Link
+                    to="/player/dashboard"
+                    className="inline-flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-bold shadow-md transition hover:brightness-110"
+                    style={{ background: theme.accent, color: "#04121f" }}
+                  >
+                    <User size={16} /> Go to My Player Dashboard
+                  </Link>
+                  <Link
+                    to={`/live/${publicSlug}`}
+                    target="_blank"
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-white/20 text-xs font-semibold text-white/80 transition hover:bg-white/10 hover:text-white"
+                  >
+                    View Public Live Auction <ChevronRight size={14} />
+                  </Link>
+                </div>
               </div>
             ) : (
               <div className="p-10 text-center text-sm font-medium text-white/70">

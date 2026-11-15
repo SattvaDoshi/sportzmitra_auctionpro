@@ -1,7 +1,7 @@
-import React from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import Login from "./pages/Login.jsx";
+import AdminLogin from "./pages/AdminLogin.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
 import SuperAdminDashboard from "./pages/SuperAdminDashboard.jsx";
 import SelectOrganization from "./pages/SelectOrganization.jsx";
@@ -15,14 +15,18 @@ import PublicDashboardView from "./pages/PublicDashboardView.jsx";
 import YoutubeOverlay from "./pages/YoutubeOverlay.jsx";
 import AuctionNotStarted from "./pages/AuctionNotStarted";
 import RegistrationFormPage from "./pages/RegistrationFormPage.jsx";
+import DashboardThemePage from "./pages/DashboardThemePage.jsx";
 import PublicRegistration from "./pages/PublicRegistration.jsx";
+import PlayerDashboard from "./pages/PlayerDashboard.jsx";
 import Home from "./LandingPages/Home.jsx";
 
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/login" replace />} />
+      <Route path="/" element={<Home />} />
+      <Route path="/home" element={<Home />} />
       <Route path="/login" element={<Login />} />
+      <Route path="/admin/login" element={<AdminLogin />} />
       <Route path="/dashboard" element={<Dashboard />} />
       <Route path="/super-admin" element={<SuperAdminDashboard />} />
       <Route path="/select-organization" element={<SelectOrganization />} />
@@ -49,24 +53,24 @@ export default function App() {
         element={<ReportsPage />}
       />
       <Route
-  path="/admin/auctions/:auctionId/registration-form"
-  element={<RegistrationFormPage />}
-/>
-<Route path="/register/:publicSlug" element={<PublicRegistration />} />
+        path="/admin/auctions/:auctionId/registration-form"
+        element={<RegistrationFormPage />}
+      />
+      <Route
+        path="/admin/auctions/:auctionId/dashboard-theme"
+        element={<DashboardThemePage />}
+      />
+      <Route path="/register/:publicSlug" element={<PublicRegistration />} />
+      <Route path="/player/dashboard" element={<PlayerDashboard />} />
+      <Route path="/player/profile" element={<PlayerDashboard />} />
       <Route path="/live/:publicSlug" element={<PublicLiveView />} />
       <Route
         path="/live/:publicSlug/dashboard"
         element={<PublicDashboardView />}
       />
       <Route path="/live/:publicSlug/overlay" element={<YoutubeOverlay />} />
-      <Route path="/home" element={<Home />} />
-      <Route path="*" element={<Navigate to="/login" replace />} />
-      
-   
-  <Route path="/" element={<Login />} />
-  <Route path="/live/:slug/dashboard" element={<PublicDashboardView />} />
-  <Route path="/auction-upcoming/:slug" element={<AuctionNotStarted />} />  
-
+      <Route path="/auction-upcoming/:slug" element={<AuctionNotStarted />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }

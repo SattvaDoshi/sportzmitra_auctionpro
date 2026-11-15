@@ -59,8 +59,12 @@ function invalidateSlug(slug) {
   _store.delete(`slug:${slug}`);
 }
 
+function del(key) {
+  _store.delete(key);
+}
+
 function clear() {
   _store.clear();
 }
 
-module.exports = { get, set, invalidate, invalidateSlug, clear };
+module.exports = { get, set, del, delete: del, invalidate, invalidateSlug, clear };

@@ -18,7 +18,7 @@ import {
   Bell,
   CircleHelp,
   ClipboardList,
-  House
+  Palette
 } from "lucide-react";
 import LiveAuctionTicker from "./LiveAuction";
 
@@ -84,18 +84,17 @@ function useNavItems({ auctionId, organizationId, publicSlug }) {
         external: true,
       },
       {
-  label: "Registration Form",
-  icon: ClipboardList,
-  to: auctionId ? `${auctionBase}/registration-form` : "#",
-  scope: "auction",
-},
-{
-  label: "Home",
-  icon: House,
-  to: "/home",
-  scope: "global",
-  external: true,
-},
+        label: "Registration Form",
+        icon: ClipboardList,
+        to: auctionId ? `${auctionBase}/registration-form` : "#",
+        scope: "auction",
+      },
+      {
+        label: "Dashboard Theme",
+        icon: Palette,
+        to: auctionId ? `${auctionBase}/dashboard-theme` : "#",
+        scope: "auction",
+      },
     ];
   }, [auctionId, organizationId, publicSlug]);
 }
@@ -155,7 +154,7 @@ export default function AdminLayout({
   const handleLogout = (e) => {
     e.preventDefault();
     localStorage.clear();
-    navigate("/login");
+    navigate("/admin/login");
   };
 
   const openLiveOverlay = () => {

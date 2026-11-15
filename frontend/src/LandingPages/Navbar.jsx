@@ -1,18 +1,18 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { LogIn, Menu, X } from "lucide-react";
 import Logo from "./Logo";
 
-import LoginModal from "./LoginModal";
 import { NAV_LINKS } from "./data";
 
 /* Colours
    pink #e5215f (dark #a80f43)   green #8cc63e (dark #5e8f1c)   ink #0f1218 */
 
-export default function Navbar({ onNavigate }) {
+export default function Navbar({ onNavigate, onLoginClick }) {
+    const navigate = useNavigate();
     const [scrolled, setScrolled] = useState(false);
     const [open, setOpen] = useState(false);
-    const [loginOpen, setLoginOpen] = useState(false);
 
     useEffect(() => {
         const onScroll = () => setScrolled(window.scrollY > 24);
@@ -23,7 +23,21 @@ export default function Navbar({ onNavigate }) {
 
     const go = (href) => {
         setOpen(false);
-        onNavigate(href);
+        if (onNavigate) {
+            onNavigate(href);
+        } else {
+            const el = document.querySelector(href);
+            if (el) el.scrollIntoView({ behavior: "smooth" });
+        }
+    };
+
+    const handleLogin = () => {
+        setOpen(false);
+        if (onLoginClick) {
+            onLoginClick();
+        } else {
+            navigate("/login");
+        }
     };
 
     return (
@@ -72,7 +86,7 @@ export default function Navbar({ onNavigate }) {
                             data-testid="nav-login-button"
                             whileHover={{ y: -2 }}
                             whileTap={{ scale: 0.96 }}
-                            onClick={() => setLoginOpen(true)}
+                            onClick={handleLogin}
                             className="group hidden items-center gap-2 rounded-full bg-gradient-to-r from-[#e5215f] to-[#ff4d83] px-6 py-2.5 text-sm font-bold text-white shadow-[0_10px_24px_rgba(229,33,95,0.35)] transition-shadow hover:shadow-[0_14px_30px_rgba(229,33,95,0.5)] sm:inline-flex"
                         >
                             <LogIn
@@ -116,10 +130,7 @@ export default function Navbar({ onNavigate }) {
                                     </button>
                                 ))}
                                 <button
-                                    onClick={() => {
-                                        setOpen(false);
-                                        setLoginOpen(true);
-                                    }}
+                                    onClick={handleLogin}
                                     className="mt-2 inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#e5215f] to-[#ff4d83] px-6 py-3 font-bold text-white shadow-[0_10px_24px_rgba(229,33,95,0.35)] sm:hidden"
                                 >
                                     <LogIn size={16} />
@@ -130,8 +141,6 @@ export default function Navbar({ onNavigate }) {
                     )}
                 </AnimatePresence>
             </motion.header>
-
-            <LoginModal open={loginOpen} onClose={() => setLoginOpen(false)} />
         </>
     );
 }

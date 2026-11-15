@@ -1,25 +1,22 @@
-import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import Navbar from "./Navbar";
 import Hero from "./Hero";
 import Features from "./Features";
 import Pricing from "./Pricing";
 import Contact from "./Contact";
 import Footer from "./Footer";
-import LoginModal from "./LoginModal";
 
 export default function Home() {
-  const [loginOpen, setLoginOpen] = useState(false);
-
-  const openLogin = () => setLoginOpen(true);
-  const closeLogin = () => setLoginOpen(false);
+  const navigate = useNavigate();
+  const handleLogin = () => navigate("/login");
 
   return (
     <div className="min-h-screen scroll-smooth bg-white font-sans text-slate-900">
-      <Navbar onLoginClick={openLogin} />
+      <Navbar onLoginClick={handleLogin} />
 
       <main>
         <section id="home">
-          <Hero onLoginClick={openLogin} onGetStarted={openLogin} />
+          <Hero onLoginClick={handleLogin} onGetStarted={handleLogin} />
         </section>
 
         <section id="features" className="scroll-mt-20">
@@ -27,7 +24,7 @@ export default function Home() {
         </section>
 
         <section id="pricing" className="scroll-mt-20">
-          <Pricing onLoginClick={openLogin} onGetStarted={openLogin} />
+          <Pricing onLoginClick={handleLogin} onGetStarted={handleLogin} />
         </section>
 
         <section id="contact" className="scroll-mt-20">
@@ -36,14 +33,6 @@ export default function Home() {
       </main>
 
       <Footer />
-
-      {loginOpen && (
-        <LoginModal
-          isOpen={loginOpen}
-          open={loginOpen}
-          onClose={closeLogin}
-        />
-      )}
     </div>
   );
 }
