@@ -1,68 +1,176 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { Check, ExternalLink, Palette, Sparkles } from "lucide-react";
+import { Check, ExternalLink, Eye, Palette, Sparkles, X } from "lucide-react";
 import AdminLayout from "../components/layout/AdminLayout";
 import api from "../api/api";
+import LiveViewStage from "../components/live/LiveViewStage";
+import {
+  LIVE_THEMES,
+  getLiveTheme,
+  getDemoLiveData,
+  getDemoCelebration,
+} from "../utils/liveViewThemes";
 
-const THEMES = [
-  {
-    id: "blue",
-    name: "Ocean Blue",
-    description: "Classic deep blue with cyan accents and bright neon energy",
-    preview: {
-      bg: "from-[#0a1628] via-[#0d2149] to-[#061020]",
-      accent: "#00bfff",
-      card: "bg-[#0d2149]/90 border-[#00bfff]/30",
-      pill: "bg-[#00bfff]",
-      tab: "bg-[#EC008C]",
-      badge: "bg-cyan-400",
-    },
-  },
-  {
-    id: "green",
-    name: "Emerald Forest",
-    description: "Rich dark stadium green with vibrant lime neon accents",
-    preview: {
-      bg: "from-[#071a0d] via-[#0d2e14] to-[#041008]",
-      accent: "#4ade80",
-      card: "bg-[#0d2e14]/90 border-[#4ade80]/30",
-      pill: "bg-[#4ade80]",
-      tab: "bg-[#16a34a]",
-      badge: "bg-green-400",
-    },
-  },
-  {
-    id: "crimson",
-    name: "Crimson Fire",
-    description: "Bold dark stadium red with orange flame accents",
-    preview: {
-      bg: "from-[#1a0505] via-[#2d0a0a] to-[#100202]",
-      accent: "#f97316",
-      card: "bg-[#2d0a0a]/90 border-[#f97316]/30",
-      pill: "bg-[#f97316]",
-      tab: "bg-[#dc2626]",
-      badge: "bg-orange-400",
-    },
-  },
-  {
-    id: "midnight",
-    name: "Midnight Purple",
-    description: "Deep tournament purple with glowing violet neon accents",
-    preview: {
-      bg: "from-[#0d0520] via-[#1a0a38] to-[#07021a]",
-      accent: "#a78bfa",
-      card: "bg-[#1a0a38]/90 border-[#a78bfa]/30",
-      pill: "bg-[#a78bfa]",
-      tab: "bg-[#7c3aed]",
-      badge: "bg-violet-400",
-    },
-  },
+/* Miniature cards render the real stage at this size, then scale it down */
+const DESIGN_W = 1440;
+const DESIGN_H = 900;
+
+const PREVIEW_VIEWS = [
+  { id: "bidding", label: "Live Bidding" },
+  { id: "sold", label: "Sold" },
+  { id: "unsold", label: "Unsold" },
+  { id: "completed", label: "Completed" },
 ];
 
+/* ---------------------------------------------------------------------------
+   Miniature of the real public view (card thumbnail)
+--------------------------------------------------------------------------- */
+function ScaledPreview({ themeId }) {
+  const wrapRef = useRef(null);
+  const [scale, setScale] = useState(0.25);
+  const data = useMemo(() => getDemoLiveData(themeId), [themeId]);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return undefined;
+    const update = () => setScale(el.clientWidth / DESIGN_W);
+    update();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", update);
+      return () => window.removeEventListener("resize", update);
+    }
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  return (
+    <div
+      ref={wrapRef}
+      className="relative w-full overflow-hidden bg-black"
+      style={{ aspectRatio: `${DESIGN_W} / ${DESIGN_H}` }}
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute left-0 top-0 origin-top-left"
+        style={{ width: DESIGN_W, height: DESIGN_H, transform: `scale(${scale})` }}
+      >
+        <LiveViewStage themeId={themeId} data={data} publicSlug="demo" embedded preview />
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Full-screen preview (the real public view with demo text + images)
+--------------------------------------------------------------------------- */
+function ThemePreviewModal({ themeId, isActive, saving, onApply, onClose }) {
+  const theme = getLiveTheme(themeId);
+  const [view, setView] = useState("bidding");
+  const data = useMemo(() => getDemoLiveData(themeId), [themeId]);
+
+  const celebration = useMemo(() => {
+    if (view === "sold") return getDemoCelebration(themeId, "SOLD");
+    if (view === "unsold") return getDemoCelebration(themeId, "UNSOLD");
+    return null;
+  }, [view, themeId]);
+
+  /* lock page scroll while open */
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
+  /* Esc: close the celebration first, then the modal */
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      if (view !== "bidding") setView("bidding");
+      else onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [view, onClose]);
+
+  return (
+    <div className="fixed inset-0 z-[10000] overflow-y-auto bg-black">
+      <LiveViewStage
+        themeId={themeId}
+        data={data}
+        publicSlug="demo"
+        completed={view === "completed"}
+        celebration={celebration}
+        onCloseCelebration={() => setView("bidding")}
+        preview
+      />
+
+      {/* Floating control bar */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-3 z-[10001] flex justify-center px-3 sm:bottom-5">
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-white/15 bg-slate-950/90 p-2 shadow-2xl backdrop-blur-xl sm:gap-3 sm:p-3">
+          <div className="flex items-center gap-2 px-2">
+            <span
+              className="h-3.5 w-3.5 rounded-full ring-2 ring-white/30"
+              style={{ background: theme.hex.accent }}
+            />
+            <span className="text-xs font-black uppercase tracking-wider text-white sm:text-sm">
+              {theme.name}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1 rounded-xl bg-white/5 p-1">
+            {PREVIEW_VIEWS.map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => setView(v.id)}
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition sm:px-3 sm:text-xs ${
+                  view === v.id ? "bg-white text-slate-900" : "text-white/70 hover:bg-white/10 hover:text-white"
+                }`}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            disabled={saving || isActive}
+            onClick={() => onApply(themeId)}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black transition sm:px-4 ${
+              isActive
+                ? "cursor-default bg-emerald-500/20 text-emerald-300"
+                : "bg-violet-600 text-white hover:bg-violet-500 disabled:opacity-60"
+            }`}
+          >
+            <Check size={14} strokeWidth={3} />
+            {isActive ? "Applied" : saving ? "Applying..." : "Apply Theme"}
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close preview"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 text-white/80 transition hover:bg-white/10 hover:text-white"
+          >
+            <X size={18} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   PAGE
+--------------------------------------------------------------------------- */
 export default function DashboardThemePage() {
   const { auctionId } = useParams();
   const [auction, setAuction] = useState(null);
   const [selectedTheme, setSelectedTheme] = useState("blue");
+  const [previewTheme, setPreviewTheme] = useState(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -75,7 +183,7 @@ export default function DashboardThemePage() {
           api.get(`/auctions/${auctionId}/dashboard-theme`).catch(() => ({ data: { theme: "blue" } })),
         ]);
         setAuction(dashRes.data.auction);
-        setSelectedTheme(themeRes.data?.theme ?? "blue");
+        setSelectedTheme(getLiveTheme(themeRes.data?.theme ?? "blue").id);
       } catch (err) {
         console.error("load theme page error", err);
         setError(err.response?.data?.message || "Failed to load dashboard theme");
@@ -84,26 +192,28 @@ export default function DashboardThemePage() {
     load();
   }, [auctionId]);
 
-  async function handleSelectTheme(themeId) {
-    setSelectedTheme(themeId);
-    setSaving(true);
-    setMessage("");
-    setError("");
-    try {
-      await api.put(`/auctions/${auctionId}/dashboard-theme`, { theme: themeId });
-      setMessage("Dashboard theme applied successfully!");
-      setTimeout(() => setMessage(""), 3000);
-    } catch (err) {
-      console.error("save theme error", err);
-      setError(err.response?.data?.message || "Failed to save theme");
-    } finally {
-      setSaving(false);
-    }
-  }
+  const handleApplyTheme = useCallback(
+    async (themeId) => {
+      setSaving(true);
+      setMessage("");
+      setError("");
+      try {
+        await api.put(`/auctions/${auctionId}/dashboard-theme`, { theme: themeId });
+        setSelectedTheme(themeId);
+        setMessage("Theme applied to the public live view and dashboard!");
+        setTimeout(() => setMessage(""), 3000);
+      } catch (err) {
+        console.error("save theme error", err);
+        setError(err.response?.data?.message || "Failed to save theme");
+      } finally {
+        setSaving(false);
+      }
+    },
+    [auctionId]
+  );
 
-  const publicDashboardUrl = auction?.public_slug
-    ? `/live/${auction.public_slug}/dashboard`
-    : "";
+  const publicLiveUrl = auction?.public_slug ? `/live/${auction.public_slug}` : "";
+  const publicDashboardUrl = auction?.public_slug ? `/live/${auction.public_slug}/dashboard` : "";
 
   return (
     <AdminLayout
@@ -115,7 +225,7 @@ export default function DashboardThemePage() {
       publicSlug={auction?.public_slug}
     >
       <div className="min-h-screen bg-slate-50/50 p-4 font-sans text-slate-900 sm:p-6 lg:p-8">
-        <div className="mx-auto max-w-6xl space-y-6">
+        <div className="mx-auto max-w-7xl space-y-6">
           {/* Header Card */}
           <div className="flex flex-col gap-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm md:flex-row md:items-center md:justify-between">
             <div className="flex items-start gap-4">
@@ -123,28 +233,41 @@ export default function DashboardThemePage() {
                 <Palette size={24} />
               </div>
               <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-2xl font-black tracking-tight text-slate-900">Public Dashboard Theme</h1>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-2xl font-black tracking-tight text-slate-900">Public View Theme</h1>
                   <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-violet-700">
                     <Sparkles size={11} /> Live Styling
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-slate-500 sm:text-sm">
-                  Select the visual theme and atmosphere that audience members and viewers see when watching the live auction dashboard.
+                  Each card below is the real public live view in that theme. Click one to open a full preview with
+                  demo player, bid, team and sponsors, then apply it.
                 </p>
               </div>
             </div>
 
-            {publicDashboardUrl && (
-              <a
-                href={publicDashboardUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 hover:text-slate-900 sm:text-sm"
-              >
-                <ExternalLink size={16} /> Open Public Dashboard
-              </a>
-            )}
+            <div className="flex flex-wrap gap-2">
+              {publicLiveUrl && (
+                <a
+                  href={publicLiveUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 hover:text-slate-900 sm:text-sm"
+                >
+                  <ExternalLink size={16} /> Open Live View
+                </a>
+              )}
+              {publicDashboardUrl && (
+                <a
+                  href={publicDashboardUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 hover:text-slate-900 sm:text-sm"
+                >
+                  <ExternalLink size={16} /> Open Dashboard
+                </a>
+              )}
+            </div>
           </div>
 
           {message && (
@@ -161,65 +284,38 @@ export default function DashboardThemePage() {
           )}
 
           {/* Theme Grid */}
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-4">
-            {THEMES.map((theme) => {
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 2xl:grid-cols-3">
+            {LIVE_THEMES.map((theme) => {
               const isSelected = selectedTheme === theme.id;
               return (
                 <div
                   key={theme.id}
-                  onClick={() => !saving && handleSelectTheme(theme.id)}
+                  onClick={() => setPreviewTheme(theme.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setPreviewTheme(theme.id);
+                    }
+                  }}
                   role="button"
                   tabIndex={0}
+                  aria-label={`Preview ${theme.name} theme`}
                   className={`group relative flex cursor-pointer flex-col overflow-hidden rounded-3xl border-2 bg-white transition-all duration-200 hover:-translate-y-1 hover:shadow-xl ${
                     isSelected
                       ? "border-violet-600 shadow-xl shadow-violet-500/15 ring-4 ring-violet-500/10"
                       : "border-slate-200 hover:border-violet-300"
                   }`}
                 >
-                  {/* Theme mini live preview card */}
-                  <div className={`relative h-48 bg-gradient-to-br ${theme.preview.bg} p-5`}>
-                    {/* Fake header bar */}
-                    <div className="mb-4 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <div className={`h-6 w-6 rounded-full ${theme.preview.badge} opacity-90`} />
-                        <div className="h-3 w-20 rounded-full bg-white/25" />
-                      </div>
-                      <span className={`rounded-full ${theme.preview.pill} px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-white shadow-sm`}>
-                        LIVE
+                  {/* Real public view, scaled down */}
+                  <div className="relative">
+                    <ScaledPreview themeId={theme.id} />
+
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition group-hover:bg-black/40 group-hover:opacity-100">
+                      <span className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-xs font-black text-slate-900 shadow-lg">
+                        <Eye size={14} /> Click to preview
                       </span>
                     </div>
 
-                    {/* Fake player bid card */}
-                    <div className={`rounded-2xl border p-3 backdrop-blur-md ${theme.preview.card}`}>
-                      <div className="flex items-center gap-3">
-                        <div className="h-10 w-9 rounded-xl bg-white/15" />
-                        <div className="flex-1 space-y-1.5">
-                          <div className="h-2.5 w-20 rounded bg-white/40" />
-                          <div className="h-2 w-12 rounded bg-white/20" />
-                        </div>
-                        <div
-                          className="flex h-7 w-14 items-center justify-center rounded-xl text-center shadow-sm"
-                          style={{ background: theme.preview.accent }}
-                        >
-                          <span className="text-[9px] font-black text-slate-950">BID</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Fake tab strip */}
-                    <div className="mt-4 flex gap-1.5">
-                      <div className={`rounded-lg px-2.5 py-1 text-[8px] font-black text-white ${theme.preview.tab}`}>
-                        Teams
-                      </div>
-                      <div className="rounded-lg bg-white/10 px-2.5 py-1 text-[8px] font-bold text-white/50">
-                        Sold
-                      </div>
-                      <div className="rounded-lg bg-white/10 px-2.5 py-1 text-[8px] font-bold text-white/50">
-                        Unsold
-                      </div>
-                    </div>
-
-                    {/* Active check pill */}
                     {isSelected && (
                       <div className="absolute right-3 top-3 flex items-center gap-1 rounded-full bg-violet-600 px-2.5 py-1 text-[10px] font-bold text-white shadow-lg">
                         <Check size={12} strokeWidth={3} /> Active
@@ -227,35 +323,44 @@ export default function DashboardThemePage() {
                     )}
                   </div>
 
-                  {/* Theme Info */}
-                  <div className="flex flex-1 flex-col justify-between p-5">
+                  {/* Theme info */}
+                  <div className="flex flex-1 flex-col justify-between gap-4 p-5">
                     <div>
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <h3 className={`text-base font-black ${isSelected ? "text-violet-600" : "text-slate-900"}`}>
                           {theme.name}
                         </h3>
-                        {isSelected ? (
-                          <span className="text-xs font-bold text-violet-600">Selected</span>
-                        ) : (
-                          <span className="text-xs font-semibold text-slate-400 group-hover:text-violet-500">
-                            Click to apply
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1.5">
+                          {[theme.hex.accent, theme.hex.strong, theme.hex.bg].map((c) => (
+                            <span
+                              key={c}
+                              className="h-4 w-4 rounded-full ring-1 ring-slate-300"
+                              style={{ background: c }}
+                            />
+                          ))}
+                        </div>
                       </div>
                       <p className="mt-1 text-xs leading-relaxed text-slate-500">{theme.description}</p>
                     </div>
 
-                    <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-slate-400">Accent:</span>
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className="h-3.5 w-3.5 rounded-full ring-1 ring-slate-300"
-                          style={{ background: theme.preview.accent }}
-                        />
-                        <span className="font-mono text-[11px] font-bold text-slate-600">
-                          {theme.preview.accent}
-                        </span>
-                      </div>
+                    <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                      <span className="font-mono text-[11px] font-bold text-slate-400">{theme.hex.accent}</span>
+                      <button
+                        type="button"
+                        disabled={saving || isSelected}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleApplyTheme(theme.id);
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black transition ${
+                          isSelected
+                            ? "cursor-default bg-violet-100 text-violet-700"
+                            : "bg-slate-900 text-white hover:bg-violet-600 disabled:opacity-60"
+                        }`}
+                      >
+                        <Check size={13} strokeWidth={3} />
+                        {isSelected ? "Selected" : "Apply"}
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -264,7 +369,17 @@ export default function DashboardThemePage() {
           </div>
         </div>
       </div>
+
+      {previewTheme && (
+        <ThemePreviewModal
+          key={previewTheme}
+          themeId={previewTheme}
+          isActive={selectedTheme === previewTheme}
+          saving={saving}
+          onApply={handleApplyTheme}
+          onClose={() => setPreviewTheme(null)}
+        />
+      )}
     </AdminLayout>
   );
 }
-
