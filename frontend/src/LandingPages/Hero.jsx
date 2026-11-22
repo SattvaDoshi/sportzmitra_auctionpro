@@ -1,4 +1,6 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import api from "../api/api";
 import {
     AnimatePresence,
     motion,
@@ -83,47 +85,61 @@ function HeroStyles() {
 const ease = [0.16, 1, 0.3, 1];
 
 /* ---------------------------------------------------------------------- */
-/* Auctions shown in the strip. These are SAMPLE entries — replace them    */
-/* with your real data (or an API response with the same shape).           */
-/*   status: "ongoing" | "upcoming"                                        */
-/*   ongoing  -> uses `sold` / `players` for the progress bar              */
-/*   upcoming -> uses `date`, `time`, `startsIn`                           */
+/* Auctions fallback entries (used if API is loading or empty)            */
 /* ---------------------------------------------------------------------- */
-const AUCTIONS = [
-    { id: 1, status: "ongoing", name: "Karnataka Premier League", teams: 8, players: 120, sold: 45 },
-    { id: 2, status: "ongoing", name: "Mumbai Corporate Cup", teams: 6, players: 84, sold: 31 },
-    { id: 3, status: "ongoing", name: "Pune College Fest", teams: 12, players: 150, sold: 92 },
+const DEFAULT_AUCTIONS = [
+    { id: 1, status: "ongoing", auction_name: "Karnataka Premier League", teams_count: 8, players_count: 120, sold_count: 45 },
+    { id: 2, status: "ongoing", auction_name: "Mumbai Corporate Cup", teams_count: 6, players_count: 84, sold_count: 31 },
+    { id: 3, status: "ongoing", auction_name: "Pune College Fest", teams_count: 12, players_count: 150, sold_count: 92 },
     {
         id: 4,
         status: "upcoming",
-        name: "Bengaluru Box Cricket League",
-        teams: 8,
-        players: 96,
-        date: "Sat, 14 Nov",
-        time: "6:00 PM IST",
-        startsIn: "In 6 days",
+        auction_name: "Bengaluru Box Cricket League",
+        teams_count: 8,
+        players_count: 96,
+        auction_date: "2026-11-28",
     },
     {
         id: 5,
         status: "upcoming",
-        name: "Delhi Street Premier League",
-        teams: 10,
-        players: 110,
-        date: "Sun, 22 Nov",
-        time: "5:30 PM IST",
-        startsIn: "In 14 days",
+        auction_name: "Delhi Street Premier League",
+        teams_count: 10,
+        players_count: 110,
+        auction_date: "2026-12-05",
     },
     {
         id: 6,
         status: "upcoming",
-        name: "Hyderabad Club Championship",
-        teams: 6,
-        players: 72,
-        date: "Sat, 28 Nov",
-        time: "7:00 PM IST",
-        startsIn: "In 20 days",
+        auction_name: "Hyderabad Club Championship",
+        teams_count: 6,
+        players_count: 72,
+        auction_date: "2026-12-12",
     },
 ];
+
+function formatAuctionDate(dateStr) {
+    if (!dateStr) return { date: "Upcoming", time: "", startsIn: "Soon" };
+    try {
+        const d = new Date(dateStr);
+        if (isNaN(d.getTime())) return { date: String(dateStr), time: "", startsIn: "Soon" };
+        const dateFormatted = d.toLocaleDateString("en-IN", {
+            weekday: "short",
+            day: "numeric",
+            month: "short",
+        });
+        const now = new Date();
+        const diffTime = d.setHours(0, 0, 0, 0) - now.setHours(0, 0, 0, 0);
+        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+        let startsIn = "Starts soon";
+        if (diffDays === 0) startsIn = "Today";
+        else if (diffDays === 1) startsIn = "Tomorrow";
+        else if (diffDays > 1) startsIn = `In ${diffDays} days`;
+        else startsIn = "Passed";
+        return { date: dateFormatted, time: "", startsIn };
+    } catch (_) {
+        return { date: String(dateStr), time: "", startsIn: "Soon" };
+    }
+}
 
 const RevealLine = ({ children, delay = 0 }) => (
     <span className="block overflow-hidden pb-[0.08em] -mb-[0.08em]">
@@ -197,11 +213,17 @@ function PhoneMockup() {
 }
 
 /* ---------------------------------------------------------------------- */
-/* Ongoing / Upcoming auctions strip                                       */
+/* Ongoing / Upcoming / Completed auctions strip                          */
 /* ---------------------------------------------------------------------- */
 function AuctionCard({ auction, index, onOpen }) {
-    const live = auction.status === "ongoing";
-    const pct = live ? Math.round((auction.sold / auction.players) * 100) : 0;
+    const isLive = auction.status === "LIVE" || auction.status === "PAUSED" || auction.status === "ongoing";
+    const isCompleted = auction.status === "COMPLETED";
+
+    const totalPlayers = Number(auction.players_count ?? auction.players ?? 0);
+    const soldPlayers = Number(auction.sold_count ?? auction.sold ?? 0);
+    const teamsCount = Number(auction.teams_count ?? auction.teams ?? 0);
+    const pct = totalPlayers > 0 ? Math.min(100, Math.round((soldPlayers / totalPlayers) * 100)) : 0;
+    const dateInfo = formatAuctionDate(auction.auction_date);
 
     return (
         <motion.article
@@ -214,47 +236,55 @@ function AuctionCard({ auction, index, onOpen }) {
         >
             {/* status + date */}
             <div className="flex items-center justify-between gap-2">
-                {live ? (
+                {isLive ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e5215f] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-white">
                         <span className="hero-pulse h-1.5 w-1.5 rounded-full bg-white" />
                         Live now
                     </span>
+                ) : isCompleted ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-700 ring-1 ring-slate-300">
+                        Completed
+                    </span>
                 ) : (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eef7dc] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#5e8f1c] ring-1 ring-[#8cc63e]/50">
                         <CalendarDays size={11} />
-                        {auction.startsIn}
+                        {dateInfo.startsIn}
                     </span>
                 )}
                 <span className="text-[11px] font-semibold text-[#6b7280]">
-                    {live ? "In progress" : `${auction.date} · ${auction.time}`}
+                    {isLive
+                        ? "In progress"
+                        : isCompleted
+                        ? (dateInfo.date || "Completed")
+                        : (dateInfo.date || "Starts soon")}
                 </span>
             </div>
 
             {/* name */}
             <h3 className="hero-display mt-4 line-clamp-2 min-h-[2.75rem] text-lg font-extrabold leading-snug text-[#0f1218]">
-                {auction.name}
+                {auction.auction_name || auction.name}
             </h3>
 
             {/* meta */}
             <div className="mt-3 flex items-center gap-4 text-xs font-semibold text-[#1a1d24]">
                 <span className="inline-flex items-center gap-1.5">
                     <Users size={14} className="text-[#e5215f]" />
-                    {auction.teams} teams
+                    {teamsCount} teams
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                     <Gavel size={14} className="text-[#5e8f1c]" />
-                    {auction.players} players
+                    {totalPlayers} players
                 </span>
             </div>
 
-            {/* progress (ongoing) / spacer (upcoming) so every card is the same height */}
+            {/* progress / status */}
             <div className="mt-4 h-9">
-                {live ? (
+                {isLive || isCompleted ? (
                     <>
                         <div className="flex items-center justify-between text-[11px] font-bold">
                             <span className="text-[#6b7280]">Players sold</span>
-                            <span className="text-[#e5215f]">
-                                {auction.sold}/{auction.players}
+                            <span className={isCompleted ? "text-emerald-600" : "text-[#e5215f]"}>
+                                {soldPlayers}/{totalPlayers}
                             </span>
                         </div>
                         <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[#fde7ef]">
@@ -262,7 +292,7 @@ function AuctionCard({ auction, index, onOpen }) {
                                 initial={{ width: 0 }}
                                 animate={{ width: `${pct}%` }}
                                 transition={{ duration: 0.9, delay: 0.2 + index * 0.07, ease }}
-                                className="h-full rounded-full bg-[#e5215f]"
+                                className={`h-full rounded-full ${isCompleted ? "bg-emerald-500" : "bg-[#e5215f]"}`}
                             />
                         </div>
                     </>
@@ -278,16 +308,20 @@ function AuctionCard({ auction, index, onOpen }) {
                 data-testid={`hero-auction-cta-${auction.id}`}
                 onClick={() => onOpen(auction)}
                 className={`group/btn mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold transition-all hover:gap-3 ${
-                    live
+                    isLive
                         ? "bg-[#e5215f] text-white shadow-[0_8px_20px_rgba(229,33,95,0.3)] hover:brightness-110"
+                        : isCompleted
+                        ? "bg-slate-800 text-white shadow-[0_8px_20px_rgba(15,23,42,0.25)] hover:bg-slate-900"
                         : "bg-[#8cc63e] text-[#0f1218] shadow-[0_8px_20px_rgba(140,198,62,0.35)] hover:bg-[#9ad84a]"
                 }`}
             >
-                {live ? (
+                {isLive ? (
                     <>
                         <Radio size={14} />
                         Watch live
                     </>
+                ) : isCompleted ? (
+                    "View results"
                 ) : (
                     "View details"
                 )}
@@ -297,17 +331,27 @@ function AuctionCard({ auction, index, onOpen }) {
     );
 }
 
-function AuctionsPanel({ onOpen }) {
+function AuctionsPanel({ onOpen, auctions = [], loading = false }) {
     const [tab, setTab] = useState("ongoing");
     const scroller = useRef(null);
 
-    const ongoing = AUCTIONS.filter((a) => a.status === "ongoing");
-    const upcoming = AUCTIONS.filter((a) => a.status === "upcoming");
-    const list = tab === "ongoing" ? ongoing : upcoming;
+    const ongoing = auctions.filter((a) => a.status === "LIVE" || a.status === "PAUSED" || a.status === "ongoing");
+    const completed = auctions.filter((a) => a.status === "COMPLETED");
+    const upcoming = auctions.filter(
+        (a) =>
+            a.status === "UPCOMING" ||
+            a.status === "SCHEDULED" ||
+            a.status === "upcoming" ||
+            a.status === "DRAFT" ||
+            (!["LIVE", "PAUSED", "ongoing", "COMPLETED"].includes(a.status))
+    );
+
+    const list = tab === "ongoing" ? ongoing : tab === "upcoming" ? upcoming : completed;
 
     const tabs = [
         { key: "ongoing", label: "Ongoing", count: ongoing.length },
         { key: "upcoming", label: "Upcoming", count: upcoming.length },
+        { key: "completed", label: "Completed", count: completed.length },
     ];
 
     const switchTab = (key) => {
@@ -368,7 +412,9 @@ function AuctionsPanel({ onOpen }) {
                     <p className="hidden text-sm font-semibold text-[#6b7280] md:block">
                         {tab === "ongoing"
                             ? "Auctions happening right now"
-                            : "Auctions starting soon"}
+                            : tab === "upcoming"
+                            ? "Auctions starting soon"
+                            : "Past tournaments and completed auction results"}
                     </p>
                 </div>
 
@@ -398,7 +444,12 @@ function AuctionsPanel({ onOpen }) {
                 className="hero-noscroll -mx-1 mt-5 flex snap-x snap-mandatory gap-4 overflow-x-auto px-1 pb-3 pt-1"
             >
                 <AnimatePresence mode="popLayout">
-                    {list.length === 0 ? (
+                    {loading ? (
+                        <div className="flex w-full items-center justify-center py-10 text-sm font-semibold text-[#6b7280]">
+                            <span className="hero-pulse mr-2 h-2.5 w-2.5 rounded-full bg-[#e5215f]" />
+                            Loading auctions...
+                        </div>
+                    ) : list.length === 0 ? (
                         <p
                             key="empty"
                             className="w-full py-10 text-center text-sm font-semibold text-[#6b7280]"
@@ -421,8 +472,31 @@ const defaultNavigate = (hash) =>
     document.querySelector(hash)?.scrollIntoView({ behavior: "smooth" });
 
 /* onAuctionClick(auction) is optional: use it to open that auction's page.
-   If you don't pass it, the card buttons scroll to the contact section. */
+   If you don't pass it, the card buttons navigate to live view, dashboard, or contact. */
 export default function Hero({ onNavigate = defaultNavigate, onAuctionClick }) {
+    const navigate = useNavigate();
+    const [auctions, setAuctions] = useState(DEFAULT_AUCTIONS);
+    const [loadingAuctions, setLoadingAuctions] = useState(true);
+
+    useEffect(() => {
+        let isMounted = true;
+        api.get("/public/auctions")
+            .then((res) => {
+                if (isMounted && Array.isArray(res.data) && res.data.length > 0) {
+                    setAuctions(res.data);
+                }
+            })
+            .catch((err) => {
+                console.warn("Could not load dynamic auctions, using defaults", err);
+            })
+            .finally(() => {
+                if (isMounted) setLoadingAuctions(false);
+            });
+        return () => {
+            isMounted = false;
+        };
+    }, []);
+
     const ref = useRef(null);
     const mx = useMotionValue(0);
     const my = useMotionValue(0);
@@ -449,10 +523,26 @@ export default function Hero({ onNavigate = defaultNavigate, onAuctionClick }) {
         my.set((e.clientY - r.top) / r.height - 0.5);
     };
 
-    const openAuction = (auction) =>
-        onAuctionClick ? onAuctionClick(auction) : onNavigate("#contact");
+    const openAuction = (auction) => {
+        if (onAuctionClick) {
+            return onAuctionClick(auction);
+        }
+        const slug = auction.public_slug || auction.auction_code || auction.id;
+        const isLive = auction.status === "LIVE" || auction.status === "PAUSED" || auction.status === "ongoing";
+        const isCompleted = auction.status === "COMPLETED";
 
-    const liveCount = AUCTIONS.filter((a) => a.status === "ongoing").length;
+        if (isLive) {
+            navigate(`/live/${slug}`);
+        } else if (isCompleted) {
+            navigate(`/live/${slug}/dashboard`);
+        } else if (slug && slug !== auction.id) {
+            navigate(`/live/${slug}/dashboard`);
+        } else {
+            onNavigate("#contact");
+        }
+    };
+
+    const liveCount = auctions.filter((a) => a.status === "LIVE" || a.status === "PAUSED" || a.status === "ongoing").length;
 
     return (
         <section
@@ -617,7 +707,7 @@ export default function Hero({ onNavigate = defaultNavigate, onAuctionClick }) {
 
             {/* Ongoing / Upcoming auctions strip (target of "Explore live auctions") */}
             <div className="relative mx-auto mt-16 max-w-7xl px-5 lg:px-8">
-                <AuctionsPanel onOpen={openAuction} />
+                <AuctionsPanel onOpen={openAuction} auctions={auctions} loading={loadingAuctions} />
             </div>
         </section>
     );

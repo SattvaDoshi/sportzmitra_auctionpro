@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Navbar from "./Navbar";
 import Hero from "./Hero";
@@ -8,7 +9,17 @@ import Footer from "./Footer";
 
 export default function Home() {
   const navigate = useNavigate();
+  const [selectedPlan, setSelectedPlan] = useState(null);
+
   const handleLogin = () => navigate("/login");
+
+  const handleSelectPlan = (plan) => {
+    setSelectedPlan(plan);
+    const el = document.querySelector("#contact");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth" });
+    }
+  };
 
   return (
     <div className="min-h-screen scroll-smooth bg-white font-sans text-slate-900">
@@ -24,11 +35,18 @@ export default function Home() {
         </section>
 
         <section id="pricing" className="scroll-mt-20">
-          <Pricing onLoginClick={handleLogin} onGetStarted={handleLogin} />
+          <Pricing
+            onLoginClick={handleLogin}
+            onGetStarted={handleLogin}
+            onSelectPlan={handleSelectPlan}
+          />
         </section>
 
         <section id="contact" className="scroll-mt-20">
-          <Contact />
+          <Contact
+            selectedPlan={selectedPlan}
+            onClearSelectedPlan={() => setSelectedPlan(null)}
+          />
         </section>
       </main>
 

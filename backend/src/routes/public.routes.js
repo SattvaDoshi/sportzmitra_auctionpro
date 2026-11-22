@@ -10,6 +10,7 @@ const { sendError } = require("../utils/errors");
 const { getViewerCount, emitAuctionSnapshot, emitAuctionUpdate } = require("../socket");
 const { calculateMaxBids } = require("../utils/maxBid");
 const { processUploadedPlayerPhoto } = require("../utils/playerPhotoProcessor");
+const { sendContactNotification, sendContactConfirmation } = require("../utils/mailer");
 const cache = require("../utils/snapshotCache");
 
 const router = express.Router();
@@ -103,6 +104,26 @@ async function getCachedSnapshot(auctionId) {
     }
   }
 
+  // Attach dashboard_theme from settings_json
+  try {
+    const [[aRow]] = await pool.query(
+      `SELECT settings_json FROM auctions WHERE id = ? LIMIT 1`,
+      [auctionId]
+    );
+    let settings = {};
+    if (typeof aRow?.settings_json === "object" && aRow.settings_json !== null) {
+      settings = aRow.settings_json;
+    } else {
+      try { settings = JSON.parse(aRow?.settings_json || "{}"); } catch (_) {}
+    }
+    snapshot.dashboard_theme = settings.dashboard_theme ?? "blue";
+    if (snapshot.auction) {
+      snapshot.auction.dashboard_theme = snapshot.dashboard_theme;
+    }
+  } catch (_) {
+    snapshot.dashboard_theme = "blue";
+  }
+
   cache.set(cacheKey, snapshot); // 2-second default TTL
   return snapshot;
 }
@@ -123,6 +144,30 @@ router.get("/auction/:publicSlug", async (req, res) => {
   }
 });
 
+// ── GET /api/public/auction/:publicSlug/dashboard-theme ──────────────────────
+router.get("/auction/:publicSlug/dashboard-theme", async (req, res) => {
+  try {
+    const auctionId = await resolveAuctionId(req.params.publicSlug);
+    if (!auctionId) return res.status(404).json({ message: "Auction not found" });
+
+    const [[row]] = await pool.query(
+      `SELECT settings_json FROM auctions WHERE id = ? LIMIT 1`,
+      [auctionId]
+    );
+    let settings = {};
+    if (typeof row?.settings_json === "object" && row.settings_json !== null) {
+      settings = row.settings_json;
+    } else {
+      try { settings = JSON.parse(row?.settings_json || "{}"); } catch (_) {}
+    }
+
+    res.json({ theme: settings.dashboard_theme ?? "blue" });
+  } catch (error) {
+    console.error("public dashboard theme error", error);
+    sendError(res, error);
+  }
+});
+
 // ── GET /api/public/auction/:publicSlug/dashboard ─────────────────────────────
 router.get("/auction/:publicSlug/dashboard", async (req, res) => {
   try {
@@ -139,7 +184,11 @@ router.get("/auction/:publicSlug/dashboard", async (req, res) => {
         [auctionId]
       );
       let settings = {};
-      try { settings = JSON.parse(aRow?.settings_json || "{}"); } catch (_) {}
+      if (typeof aRow?.settings_json === "object" && aRow.settings_json !== null) {
+        settings = aRow.settings_json;
+      } else {
+        try { settings = JSON.parse(aRow?.settings_json || "{}"); } catch (_) {}
+      }
       snapshot.dashboard_theme = settings.dashboard_theme ?? "blue";
     } catch (_) {
       snapshot.dashboard_theme = "blue";
@@ -219,7 +268,6 @@ router.get("/auction/:auctionId/reports/team-summary", async (req, res) => {
 router.get("/auctions", async (req, res) => {
   try {
     // Auto-complete any non-live auctions whose auction_date has passed.
-    // This runs cheaply and means admins never have to manually flip status.
     await pool.query(
       `UPDATE auctions
        SET status = 'COMPLETED', completed_at = NOW()
@@ -239,12 +287,22 @@ router.get("/auctions", async (req, res) => {
          a.total_purse_per_team,
          a.auction_logo_url,
          a.status,
-         o.organization_name AS organization_name
+         o.organization_name AS organization_name,
+         COUNT(DISTINCT t.id) AS teams_count,
+         COUNT(DISTINCT p.id) AS players_count,
+         COUNT(DISTINCT CASE WHEN p.status = 'SOLD' THEN p.id END) AS sold_count
        FROM auctions a
        LEFT JOIN organizations o ON a.organization_id = o.id
-       WHERE a.is_active = 1 AND COALESCE(a.is_deleted, 0) = 0 AND a.status != 'COMPLETED'
+       LEFT JOIN teams t ON t.auction_id = a.id AND COALESCE(t.is_deleted, 0) = 0
+       LEFT JOIN players p ON p.auction_id = a.id AND COALESCE(p.is_deleted, 0) = 0
+       WHERE a.is_active = 1 AND COALESCE(a.is_deleted, 0) = 0
+       GROUP BY a.id
        ORDER BY
-         CASE a.status WHEN 'LIVE' THEN 0 WHEN 'PAUSED' THEN 1 ELSE 2 END,
+         CASE
+           WHEN a.status IN ('LIVE', 'PAUSED') THEN 0
+           WHEN a.status = 'UPCOMING' OR a.status NOT IN ('COMPLETED') THEN 1
+           ELSE 2
+         END,
          a.auction_date ASC,
          a.id DESC`
     );
@@ -252,6 +310,67 @@ router.get("/auctions", async (req, res) => {
     res.json(rows);
   } catch (error) {
     console.error("public auctions error", error);
+    sendError(res, error);
+  }
+});
+
+// ── GET /api/public/pricing-plans ─────────────────────────────────────────────
+router.get("/pricing-plans", async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT * FROM pricing_plans WHERE is_active = 1 ORDER BY plan_order ASC, id ASC`
+    );
+    res.json(rows);
+  } catch (error) {
+    console.error("public pricing plans error", error);
+    sendError(res, error);
+  }
+});
+
+// ── POST /api/public/contact ──────────────────────────────────────────────────
+router.post("/contact", async (req, res) => {
+  try {
+    const { fullName, email, phone, tournamentName, selectedPlan, message } = req.body;
+
+    if (!fullName || !email || !tournamentName || !message) {
+      return res.status(400).json({ message: "Name, email, tournament name, and message are required." });
+    }
+
+    const [result] = await pool.query(
+      `INSERT INTO contact_submissions (full_name, email, phone, tournament_name, selected_plan, message)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        String(fullName).trim(),
+        String(email).trim(),
+        phone ? String(phone).trim() : null,
+        String(tournamentName).trim(),
+        selectedPlan ? String(selectedPlan).trim() : null,
+        String(message).trim(),
+      ]
+    );
+
+    // Asynchronously send emails (don't block the HTTP response)
+    sendContactNotification({
+      fullName: String(fullName).trim(),
+      email: String(email).trim(),
+      phone: phone ? String(phone).trim() : null,
+      tournamentName: String(tournamentName).trim(),
+      selectedPlan: selectedPlan ? String(selectedPlan).trim() : null,
+      message: String(message).trim(),
+    }).catch((err) => console.error("Contact admin email failed:", err));
+
+    sendContactConfirmation({
+      fullName: String(fullName).trim(),
+      email: String(email).trim(),
+      tournamentName: String(tournamentName).trim(),
+    }).catch((err) => console.error("Contact user confirmation email failed:", err));
+
+    res.status(201).json({
+      message: "Thank you! Your inquiry has been submitted. We'll get back to you shortly.",
+      id: result.insertId,
+    });
+  } catch (error) {
+    console.error("public contact form submission error", error);
     sendError(res, error);
   }
 });

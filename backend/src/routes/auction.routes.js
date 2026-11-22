@@ -8,6 +8,8 @@ const { userHasAuctionAccess } = require("../middleware/accessMiddleware");
 const { createSlug, createAuctionCode } = require("../utils/slug");
 const { mapDashboard } = require("../utils/spResults");
 const { sendError } = require("../utils/errors");
+const { invalidate } = require("../utils/snapshotCache");
+const { emitAuctionUpdate } = require("../socket");
 
 const router = express.Router();
 
@@ -1032,7 +1034,11 @@ router.get(
       if (!row) return res.status(404).json({ message: "Auction not found" });
 
       let settings = {};
-      try { settings = JSON.parse(row.settings_json || "{}"); } catch (_) {}
+      if (typeof row.settings_json === "object" && row.settings_json !== null) {
+        settings = row.settings_json;
+      } else {
+        try { settings = JSON.parse(row.settings_json || "{}"); } catch (_) {}
+      }
 
       res.json({ theme: settings.dashboard_theme ?? "blue" });
     } catch (error) {
@@ -1053,7 +1059,7 @@ router.put(
       const hasAccess = await userHasAuctionAccess(req.user, auctionId);
       if (!hasAccess) return res.status(403).json({ message: "Access denied" });
 
-      const VALID_THEMES = ["blue", "green", "crimson", "midnight"];
+      const VALID_THEMES = ["blue", "green", "crimson", "midnight", "gold"];
       const theme = VALID_THEMES.includes(req.body.theme) ? req.body.theme : "blue";
 
       const [[row]] = await pool.query(
@@ -1063,7 +1069,11 @@ router.put(
       if (!row) return res.status(404).json({ message: "Auction not found" });
 
       let settings = {};
-      try { settings = JSON.parse(row.settings_json || "{}"); } catch (_) {}
+      if (typeof row.settings_json === "object" && row.settings_json !== null) {
+        settings = row.settings_json;
+      } else {
+        try { settings = JSON.parse(row.settings_json || "{}"); } catch (_) {}
+      }
 
       settings.dashboard_theme = theme;
 
@@ -1071,6 +1081,13 @@ router.put(
         `UPDATE auctions SET settings_json = ?, updated_at = NOW() WHERE id = ?`,
         [JSON.stringify(settings), auctionId]
       );
+
+      invalidate(auctionId);
+      emitAuctionUpdate(auctionId, "dashboardThemeUpdated", {
+        auctionId,
+        theme,
+        dashboard_theme: theme,
+      });
 
       res.json({ message: "Theme saved.", theme });
     } catch (error) {

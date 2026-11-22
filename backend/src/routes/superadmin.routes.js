@@ -87,4 +87,197 @@ router.delete("/auction-admin/:organization_id/:user_id", authMiddleware, requir
   }
 });
 
+// ── Contact Submissions (Inquiries) ──────────────────────────────────────────
+router.get("/contact-submissions", authMiddleware, requireRole("SUPER_ADMIN"), async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT * FROM contact_submissions ORDER BY id DESC`
+    );
+    res.json(rows);
+  } catch (error) {
+    console.error("get contact submissions error", error);
+    sendError(res, error);
+  }
+});
+
+router.patch("/contact-submissions/:id", authMiddleware, requireRole("SUPER_ADMIN"), async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, admin_notes } = req.body;
+
+    const updates = [];
+    const values = [];
+
+    if (status !== undefined) {
+      updates.push("status = ?");
+      values.push(status);
+    }
+    if (admin_notes !== undefined) {
+      updates.push("admin_notes = ?");
+      values.push(admin_notes);
+    }
+
+    if (updates.length === 0) {
+      return res.status(400).json({ message: "No fields to update" });
+    }
+
+    values.push(id);
+    await pool.query(
+      `UPDATE contact_submissions SET ${updates.join(", ")}, updated_at = NOW() WHERE id = ?`,
+      values
+    );
+
+    res.json({ message: "Inquiry updated successfully" });
+  } catch (error) {
+    console.error("update contact submission error", error);
+    sendError(res, error);
+  }
+});
+
+router.delete("/contact-submissions/:id", authMiddleware, requireRole("SUPER_ADMIN"), async (req, res) => {
+  try {
+    const { id } = req.params;
+    await pool.query(`DELETE FROM contact_submissions WHERE id = ?`, [id]);
+    res.json({ message: "Inquiry deleted successfully" });
+  } catch (error) {
+    console.error("delete contact submission error", error);
+    sendError(res, error);
+  }
+});
+
+// ── Pricing Plans ────────────────────────────────────────────────────────────
+router.get("/pricing-plans", authMiddleware, requireRole("SUPER_ADMIN"), async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT * FROM pricing_plans ORDER BY plan_order ASC, id ASC`
+    );
+    res.json(rows);
+  } catch (error) {
+    console.error("get super-admin pricing plans error", error);
+    sendError(res, error);
+  }
+});
+
+router.post("/pricing-plans", authMiddleware, requireRole("SUPER_ADMIN"), async (req, res) => {
+  try {
+    const {
+      name,
+      teams,
+      price,
+      price_unit = "/ auction",
+      period = "One-time per auction",
+      badge = "",
+      tagline = "",
+      features = [],
+      button_text = "Choose this plan",
+      is_featured = false,
+      is_active = true,
+      plan_order = 1,
+    } = req.body;
+
+    if (!name || teams === undefined) {
+      return res.status(400).json({ message: "Plan name and number of teams are required" });
+    }
+
+    const [result] = await pool.query(
+      `INSERT INTO pricing_plans 
+       (name, teams, price, price_unit, period, badge, tagline, features, button_text, is_featured, is_active, plan_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        name,
+        Number(teams),
+        price === "" || price === null || price === undefined ? null : Number(price),
+        price_unit,
+        period,
+        badge,
+        tagline,
+        JSON.stringify(Array.isArray(features) ? features : []),
+        button_text,
+        is_featured ? 1 : 0,
+        is_active ? 1 : 0,
+        Number(plan_order || 1),
+      ]
+    );
+
+    res.status(201).json({ message: "Pricing plan created successfully", id: result.insertId });
+  } catch (error) {
+    console.error("create pricing plan error", error);
+    sendError(res, error);
+  }
+});
+
+router.put("/pricing-plans/:id", authMiddleware, requireRole("SUPER_ADMIN"), async (req, res) => {
+  try {
+    const { id } = req.params;
+    const {
+      name,
+      teams,
+      price,
+      price_unit,
+      period,
+      badge,
+      tagline,
+      features,
+      button_text,
+      is_featured,
+      is_active,
+      plan_order,
+    } = req.body;
+
+    const [existing] = await pool.query(`SELECT id FROM pricing_plans WHERE id = ?`, [id]);
+    if (existing.length === 0) {
+      return res.status(404).json({ message: "Pricing plan not found" });
+    }
+
+    await pool.query(
+      `UPDATE pricing_plans SET
+         name = COALESCE(?, name),
+         teams = COALESCE(?, teams),
+         price = ?,
+         price_unit = COALESCE(?, price_unit),
+         period = COALESCE(?, period),
+         badge = COALESCE(?, badge),
+         tagline = COALESCE(?, tagline),
+         features = COALESCE(?, features),
+         button_text = COALESCE(?, button_text),
+         is_featured = COALESCE(?, is_featured),
+         is_active = COALESCE(?, is_active),
+         plan_order = COALESCE(?, plan_order),
+         updated_at = NOW()
+       WHERE id = ?`,
+      [
+        name,
+        teams !== undefined ? Number(teams) : null,
+        price === "" || price === null || price === undefined ? null : Number(price),
+        price_unit,
+        period,
+        badge,
+        tagline,
+        features !== undefined ? JSON.stringify(Array.isArray(features) ? features : []) : null,
+        button_text,
+        is_featured !== undefined ? (is_featured ? 1 : 0) : null,
+        is_active !== undefined ? (is_active ? 1 : 0) : null,
+        plan_order !== undefined ? Number(plan_order) : null,
+        id,
+      ]
+    );
+
+    res.json({ message: "Pricing plan updated successfully" });
+  } catch (error) {
+    console.error("update pricing plan error", error);
+    sendError(res, error);
+  }
+});
+
+router.delete("/pricing-plans/:id", authMiddleware, requireRole("SUPER_ADMIN"), async (req, res) => {
+  try {
+    const { id } = req.params;
+    await pool.query(`DELETE FROM pricing_plans WHERE id = ?`, [id]);
+    res.json({ message: "Pricing plan deleted successfully" });
+  } catch (error) {
+    console.error("delete pricing plan error", error);
+    sendError(res, error);
+  }
+});
+
 module.exports = router;

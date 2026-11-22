@@ -44,12 +44,11 @@ function set(key, value, ttlMs = DEFAULT_TTL) {
 }
 
 function invalidate(auctionId) {
-  // Invalidate both the numeric-id key and any slug keys that reference this auction.
+  // Invalidate both the numeric-id key, snapshot:id key, and any slug keys that reference this auction.
+  const idStr = String(auctionId);
+  const snapKey = `snapshot:${idStr}`;
   for (const [k] of _store) {
-    if (k === String(auctionId) || k.startsWith(`slug:`) ) {
-      // For slug keys we can't know which slug maps to which auctionId without
-      // an extra lookup — so we just flush all slug entries when any write happens.
-      // The next GET re-populates them.
+    if (k === idStr || k === snapKey || k.startsWith(`slug:`) || k.startsWith(`snapshot:`)) {
       _store.delete(k);
     }
   }

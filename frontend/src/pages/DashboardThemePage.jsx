@@ -200,7 +200,7 @@ export default function DashboardThemePage() {
       try {
         await api.put(`/auctions/${auctionId}/dashboard-theme`, { theme: themeId });
         setSelectedTheme(themeId);
-        setMessage("Theme applied to the public live view and dashboard!");
+        setMessage("Theme applied to the public live view!");
         setTimeout(() => setMessage(""), 3000);
       } catch (err) {
         console.error("save theme error", err);

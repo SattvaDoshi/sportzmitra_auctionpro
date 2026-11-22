@@ -51,48 +51,6 @@ const THEME_PALETTES = {
     photoFocus: "focus-visible:ring-2 focus-visible:ring-[#EC008C]",
     priceColor: "text-[#629221]",
   },
-  green: {
-    bgClass: "bg-emerald-900/30",
-    bgStyle: { background: "linear-gradient(135deg, #071a0d 0%, #0d2e14 50%, #041008 100%)" },
-    tabActive: "bg-emerald-600 text-white shadow-md shadow-emerald-600/20",
-    tabInactive: "text-slate-500 hover:bg-emerald-50",
-    tabFocus: "focus-visible:ring-emerald-500",
-    searchFocus: "focus:border-emerald-500",
-    catFocus: "focus:border-emerald-500",
-    sortFocus: "focus:border-emerald-500",
-    cardHover: "hover:border-emerald-500",
-    photoRing: "hover:ring-2 hover:ring-emerald-500/60",
-    photoFocus: "focus-visible:ring-2 focus-visible:ring-emerald-500",
-    priceColor: "text-emerald-600",
-  },
-  crimson: {
-    bgClass: "bg-red-950/30",
-    bgStyle: { background: "linear-gradient(135deg, #1a0505 0%, #2d0a0a 50%, #100202 100%)" },
-    tabActive: "bg-red-600 text-white shadow-md shadow-red-600/20",
-    tabInactive: "text-slate-500 hover:bg-red-50",
-    tabFocus: "focus-visible:ring-red-500",
-    searchFocus: "focus:border-red-500",
-    catFocus: "focus:border-red-500",
-    sortFocus: "focus:border-red-500",
-    cardHover: "hover:border-orange-500",
-    photoRing: "hover:ring-2 hover:ring-red-500/60",
-    photoFocus: "focus-visible:ring-2 focus-visible:ring-red-500",
-    priceColor: "text-orange-600",
-  },
-  midnight: {
-    bgClass: "bg-violet-950/30",
-    bgStyle: { background: "linear-gradient(135deg, #0d0520 0%, #1a0a38 50%, #07021a 100%)" },
-    tabActive: "bg-violet-600 text-white shadow-md shadow-violet-600/20",
-    tabInactive: "text-slate-500 hover:bg-violet-50",
-    tabFocus: "focus-visible:ring-violet-500",
-    searchFocus: "focus:border-violet-500",
-    catFocus: "focus:border-violet-500",
-    sortFocus: "focus:border-violet-500",
-    cardHover: "hover:border-violet-500",
-    photoRing: "hover:ring-2 hover:ring-violet-500/60",
-    photoFocus: "focus-visible:ring-2 focus-visible:ring-violet-500",
-    priceColor: "text-violet-600",
-  },
 };
 
 export default function PublicDashboardView() {
@@ -278,8 +236,8 @@ export default function PublicDashboardView() {
 
   const { auction, dashboardSummary = {} } = data;
 
-  // Resolve active theme palette
-  const palette = THEME_PALETTES[data.dashboard_theme] ?? THEME_PALETTES.blue;
+  // Fixed standard dashboard palette
+  const palette = THEME_PALETTES.blue;
 
   // Same short labels on mobile, tablet and laptop
   const tabDefs = [

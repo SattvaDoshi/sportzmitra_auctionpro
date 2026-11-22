@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import {
     ArrowRight,
@@ -6,12 +6,16 @@ import {
     Mail,
     MapPin,
     MessageSquareText,
+    Phone,
     Send,
+    Sparkles,
     Trophy,
     UserRound,
+    X,
     Zap,
 } from "lucide-react";
 import { toast } from "sonner";
+import api from "../api/api";
 
 const ease = [0.16, 1, 0.3, 1];
 
@@ -25,13 +29,11 @@ function ContactStyles() {
 
       .contact-root { font-family: 'Outfit', ui-sans-serif, system-ui, sans-serif; }
 
-
       @keyframes contact-spin { to { transform: rotate(360deg); } }
       .contact-spin-border {
         background: conic-gradient(from 0deg, #e5215f, #8cc63e, #e5215f);
         animation: contact-spin 8s linear infinite;
       }
-
 
       @media (prefers-reduced-motion: reduce) {
         .contact-spin-border { animation: none; }
@@ -67,17 +69,33 @@ function Field({ label, icon: Icon, className = "", multiline = false, ...props 
     );
 }
 
-export default function Contact() {
+export default function Contact({ selectedPlan, onClearSelectedPlan }) {
     const [form, setForm] = useState({
         fullName: "",
         email: "",
+        phone: "",
         tournamentName: "",
         message: "",
     });
+    const [loading, setLoading] = useState(false);
+
+    // Auto-fill message when plan is selected
+    useEffect(() => {
+        if (selectedPlan) {
+            const planText = `${selectedPlan.teams} Teams (${selectedPlan.price ? "₹" + Number(selectedPlan.price).toLocaleString("en-IN") : "Free"})`;
+            setForm((prev) => ({
+                ...prev,
+                message:
+                    prev.message && !prev.message.startsWith("Hi SportzMitra team, I am interested in")
+                        ? prev.message
+                        : `Hi SportzMitra team, I am interested in the ${planText} plan for our upcoming tournament. Please get in touch with me with next steps.`,
+            }));
+        }
+    }, [selectedPlan]);
 
     const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
-    const submit = (e) => {
+    const submit = async (e) => {
         e.preventDefault();
         if (!form.fullName.trim() || !form.tournamentName.trim()) {
             toast.error("Please fill in your name and tournament");
@@ -91,8 +109,31 @@ export default function Contact() {
             toast.error("Tell us a little about your tournament");
             return;
         }
-        toast.success("Message sent! We'll get back within 24 hours.");
-        setForm({ fullName: "", email: "", tournamentName: "", message: "" });
+
+        try {
+            setLoading(true);
+            const planText = selectedPlan
+                ? `${selectedPlan.teams} Teams (${selectedPlan.price ? "₹" + Number(selectedPlan.price).toLocaleString("en-IN") : "Free"})`
+                : null;
+
+            await api.post("/public/contact", {
+                fullName: form.fullName.trim(),
+                email: form.email.trim(),
+                phone: form.phone.trim(),
+                tournamentName: form.tournamentName.trim(),
+                selectedPlan: planText,
+                message: form.message.trim(),
+            });
+
+            toast.success("Message sent! We'll get back to you within 24 hours.");
+            setForm({ fullName: "", email: "", phone: "", tournamentName: "", message: "" });
+            if (onClearSelectedPlan) onClearSelectedPlan();
+        } catch (err) {
+            console.error("Failed to submit contact inquiry:", err);
+            toast.error(err.response?.data?.message || "Failed to send message. Please try again.");
+        } finally {
+            setLoading(false);
+        }
     };
 
     const info = [
@@ -187,21 +228,45 @@ export default function Contact() {
                             <div className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-[#fde3ec] via-[#f6fbe9]/60 to-transparent" />
 
                             <div className="relative">
-                                <div className="flex items-center gap-3">
-                                    <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#e5215f] to-[#ff5c8a] text-white shadow-[0_8px_20px_rgba(229,33,95,0.35)]">
-                                        <Send size={20} />
-                                    </span>
-                                    <div>
-                                        <h3 className="text-xl font-extrabold text-[#0f1218]">
-                                            Send us a message
-                                        </h3>
-                                        <p className="text-sm text-slate-500">
-                                            We reply within 24 hours.
-                                        </p>
+                                <div className="flex items-center justify-between gap-3">
+                                    <div className="flex items-center gap-3">
+                                        <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#e5215f] to-[#ff5c8a] text-white shadow-[0_8px_20px_rgba(229,33,95,0.35)]">
+                                            <Send size={20} />
+                                        </span>
+                                        <div>
+                                            <h3 className="text-xl font-extrabold text-[#0f1218]">
+                                                Send us a message
+                                            </h3>
+                                            <p className="text-sm text-slate-500">
+                                                We reply within 24 hours.
+                                            </p>
+                                        </div>
                                     </div>
                                 </div>
 
-                                <div className="mt-7 grid gap-5 sm:grid-cols-2">
+                                {/* Selected Plan Pill */}
+                                {selectedPlan && (
+                                    <div className="mt-4 flex items-center justify-between rounded-xl bg-[#eef7dc] px-4 py-2 text-xs font-bold text-[#5e8f1c] ring-1 ring-[#8cc63e]/40">
+                                        <div className="flex items-center gap-2">
+                                            <Sparkles size={14} className="text-[#8cc63e]" />
+                                            <span>
+                                                Selected Plan: <strong>{selectedPlan.teams} Teams ({selectedPlan.price ? "₹" + Number(selectedPlan.price).toLocaleString("en-IN") : "Free"})</strong>
+                                            </span>
+                                        </div>
+                                        {onClearSelectedPlan && (
+                                            <button
+                                                type="button"
+                                                onClick={onClearSelectedPlan}
+                                                className="rounded-full p-1 text-slate-400 hover:bg-white hover:text-slate-700"
+                                                title="Clear plan"
+                                            >
+                                                <X size={14} />
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
+
+                                <div className="mt-6 grid gap-5 sm:grid-cols-2">
                                     <Field
                                         label="Full name"
                                         icon={UserRound}
@@ -209,6 +274,7 @@ export default function Contact() {
                                         value={form.fullName}
                                         onChange={set("fullName")}
                                         placeholder="Your name"
+                                        required
                                     />
                                     <Field
                                         label="Email address"
@@ -218,15 +284,25 @@ export default function Contact() {
                                         onChange={set("email")}
                                         type="email"
                                         placeholder="you@example.com"
+                                        required
                                     />
                                     <Field
-                                        className="sm:col-span-2"
+                                        label="Mobile / WhatsApp"
+                                        icon={Phone}
+                                        data-testid="contact-input-phone"
+                                        value={form.phone}
+                                        onChange={set("phone")}
+                                        type="tel"
+                                        placeholder="+91 98765 43210"
+                                    />
+                                    <Field
                                         label="Tournament / club name"
                                         icon={Trophy}
                                         data-testid="contact-input-tournament"
                                         value={form.tournamentName}
                                         onChange={set("tournamentName")}
                                         placeholder="e.g. Karnataka Premier League"
+                                        required
                                     />
                                     <Field
                                         className="sm:col-span-2"
@@ -237,6 +313,7 @@ export default function Contact() {
                                         value={form.message}
                                         onChange={set("message")}
                                         placeholder="Tell us about your tournament, teams and timeline"
+                                        required
                                     />
                                 </div>
 
@@ -245,9 +322,10 @@ export default function Contact() {
                                     whileTap={{ scale: 0.97 }}
                                     whileHover={{ y: -2 }}
                                     type="submit"
-                                    className="group mt-7 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#e5215f] to-[#ff4d83] py-4 text-sm font-extrabold text-white shadow-[0_14px_30px_rgba(229,33,95,0.4)] transition-shadow hover:shadow-[0_18px_40px_rgba(229,33,95,0.55)]"
+                                    disabled={loading}
+                                    className="group mt-7 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#e5215f] to-[#ff4d83] py-4 text-sm font-extrabold text-white shadow-[0_14px_30px_rgba(229,33,95,0.4)] transition-shadow hover:shadow-[0_18px_40px_rgba(229,33,95,0.55)] disabled:opacity-60"
                                 >
-                                    Send message
+                                    {loading ? "Sending..." : "Send message"}
                                     <ArrowRight
                                         size={16}
                                         className="transition-transform group-hover:translate-x-1"
