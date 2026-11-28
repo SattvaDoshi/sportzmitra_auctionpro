@@ -8,6 +8,7 @@ const { authMiddleware, requireRole } = require("../middleware/authMiddleware");
 const { userHasAuctionAccess } = require("../middleware/accessMiddleware");
 const { sendError } = require("../utils/errors");
 const { calculateMaxBids } = require("../utils/maxBid");
+const cache = require("../utils/snapshotCache");
 
 const router = express.Router();
 
@@ -54,7 +55,8 @@ router.get("/auction/:auctionId", authMiddleware, requireRole("AUCTION_ADMIN", "
     */
     const [rows] = await pool.query(
       `SELECT t.*, 
-              COALESCE(NULLIF(t.total_purse, 0), NULLIF(a.total_purse_per_team, 0), NULLIF(a.default_purse_per_team, 0), 0) AS total_purse,
+              COALESCE(NULLIF(t.total_purse, 0), NULLIF(a.total_purse_per_team, 0), NULLIF(a.default_purse_per_team, 0), 0) AS base_purse,
+              COALESCE(t.top_up_amount, 0) AS top_up_amount,
               COALESCE(t.player_limit, a.players_per_team) AS player_limit
        FROM teams t
        JOIN auctions a ON a.id = t.auction_id
@@ -97,13 +99,17 @@ router.get("/auction/:auctionId", authMiddleware, requireRole("AUCTION_ADMIN", "
     }
 
     const teams = rows.map((team) => {
-      const totalPurse = Number(team.total_purse || 0);
+      const basePurse = Number(team.base_purse || 0);
+      const topUpAmount = Number(team.top_up_amount || 0);
+      const totalPurse = basePurse + topUpAmount;
       const spent = spentByTeam[team.id] || 0;
       const balancePurse = Math.max(0, totalPurse - spent);
       const mb = maxBidMap[team.id];
 
       return {
         ...team,
+        base_purse: basePurse,
+        top_up_amount: topUpAmount,
         total_purse: totalPurse,
         balance_purse: balancePurse,
         remaining_purse: balancePurse,
@@ -118,6 +124,70 @@ router.get("/auction/:auctionId", authMiddleware, requireRole("AUCTION_ADMIN", "
     res.json(teams);
   } catch (error) {
     console.error("list teams error", error);
+    sendError(res, error);
+  }
+});
+
+router.patch("/:teamId/top-up", authMiddleware, requireRole("AUCTION_ADMIN", "SUPER_ADMIN"), async (req, res) => {
+  try {
+    const { teamId } = req.params;
+    const { top_up_amount } = req.body;
+
+    if (top_up_amount === undefined || isNaN(Number(top_up_amount))) {
+      return res.status(400).json({ message: "Valid top_up_amount is required" });
+    }
+
+    const [existingRows] = await pool.query(
+      `SELECT * FROM teams WHERE id = ? AND COALESCE(is_deleted, 0) = 0`,
+      [teamId]
+    );
+    if (existingRows.length === 0) return res.status(404).json({ message: "Team not found" });
+
+    const existingTeam = existingRows[0];
+    if (!(await assertAuctionAccess(req, res, Number(existingTeam.auction_id)))) return;
+
+    const finalTopUp = Number(top_up_amount);
+    await pool.query(
+      `UPDATE teams SET top_up_amount = ? WHERE id = ?`,
+      [finalTopUp, teamId]
+    );
+
+    // Invalidate snapshot cache for real-time updates
+    cache.del(`snapshot:${existingTeam.auction_id}`);
+
+    // Compute updated team metrics for response
+    const [[aRow]] = await pool.query(
+      `SELECT total_purse_per_team, default_purse_per_team FROM auctions WHERE id = ?`,
+      [existingTeam.auction_id]
+    );
+    const basePurse = Number(existingTeam.total_purse || aRow?.total_purse_per_team || aRow?.default_purse_per_team || 0);
+    const totalPurse = basePurse + finalTopUp;
+    const [[spentRow]] = await pool.query(
+      `SELECT COALESCE(SUM(sold_price), 0) AS spent FROM players
+       WHERE auction_id = ? AND sold_team_id = ? AND status = 'SOLD' AND COALESCE(is_deleted, 0) = 0`,
+      [existingTeam.auction_id, teamId]
+    );
+    const spent = Number(spentRow?.spent || 0);
+    const balancePurse = Math.max(0, totalPurse - spent);
+
+    // Recalculate max bid
+    const maxBids = await calculateMaxBids(pool, existingTeam.auction_id, null);
+    const mb = maxBids.find((t) => t.team_id === Number(teamId));
+
+    res.json({
+      message: "Top up updated successfully",
+      team_id: Number(teamId),
+      base_purse: basePurse,
+      top_up_amount: finalTopUp,
+      total_purse: totalPurse,
+      remaining_purse: balancePurse,
+      balance_purse: balancePurse,
+      used_purse: spent,
+      max_bid: mb ? mb.max_bid : balancePurse,
+      max_bid_allowed: mb ? mb.max_bid : balancePurse,
+    });
+  } catch (error) {
+    console.error("top-up team error", error);
     sendError(res, error);
   }
 });

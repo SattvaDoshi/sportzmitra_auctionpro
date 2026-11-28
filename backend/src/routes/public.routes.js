@@ -216,11 +216,12 @@ router.get("/auction/:auctionId/reports/team-summary", async (req, res) => {
          t.team_name,
          t.owner_name,
          t.logo_url,
-         COALESCE(NULLIF(t.total_purse, 0), NULLIF(a.total_purse_per_team, 0), NULLIF(a.default_purse_per_team, 0), 0) AS total_purse,
-         GREATEST(0, COALESCE(NULLIF(t.total_purse, 0), NULLIF(a.total_purse_per_team, 0), NULLIF(a.default_purse_per_team, 0), 0) - COALESCE(SUM(p.sold_price), 0)) AS remaining_purse,
+         COALESCE(t.top_up_amount, 0) AS top_up_amount,
+         (COALESCE(NULLIF(t.total_purse, 0), NULLIF(a.total_purse_per_team, 0), NULLIF(a.default_purse_per_team, 0), 0) + COALESCE(t.top_up_amount, 0)) AS total_purse,
+         GREATEST(0, (COALESCE(NULLIF(t.total_purse, 0), NULLIF(a.total_purse_per_team, 0), NULLIF(a.default_purse_per_team, 0), 0) + COALESCE(t.top_up_amount, 0)) - COALESCE(SUM(p.sold_price), 0)) AS remaining_purse,
          COALESCE(SUM(p.sold_price), 0) AS used_amount,
          COUNT(p.id) AS players_purchased,
-         GREATEST(0, COALESCE(NULLIF(t.total_purse, 0), NULLIF(a.total_purse_per_team, 0), NULLIF(a.default_purse_per_team, 0), 0) - COALESCE(SUM(p.sold_price), 0)) AS max_bid_allowed
+         GREATEST(0, (COALESCE(NULLIF(t.total_purse, 0), NULLIF(a.total_purse_per_team, 0), NULLIF(a.default_purse_per_team, 0), 0) + COALESCE(t.top_up_amount, 0)) - COALESCE(SUM(p.sold_price), 0)) AS max_bid_allowed
        FROM teams t
        JOIN auctions a ON a.id = t.auction_id
        LEFT JOIN players p ON p.sold_team_id = t.id AND p.status = 'SOLD' AND COALESCE(p.is_deleted, 0) = 0

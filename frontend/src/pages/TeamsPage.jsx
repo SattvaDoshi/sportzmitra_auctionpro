@@ -13,6 +13,9 @@ import {
   Wallet,
   Shirt,
   UploadCloud,
+  Coins,
+  Check,
+  TrendingUp,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
@@ -480,6 +483,7 @@ export default function TeamsPage() {
   const [form, setForm] = useState(emptyTeam);
   const [editingTeam, setEditingTeam] = useState(null);
   const [viewingTeam, setViewingTeam] = useState(null);
+  const [topUpTeam, setTopUpTeam] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [search, setSearch] = useState("");
   const [message, setMessage] = useState("");
@@ -1027,6 +1031,11 @@ export default function TeamsPage() {
                         <div className="whitespace-nowrap text-xs font-black leading-tight text-slate-900">
                           {formatAmount(team.total_purse)}
                         </div>
+                        {Number(team.top_up_amount) > 0 && (
+                          <div className="mt-1 inline-flex items-center gap-0.5 rounded border border-amber-200 bg-amber-50 px-1 py-0.5 text-[9px] font-bold text-amber-700">
+                            +{formatAmount(team.top_up_amount)} top-up
+                          </div>
+                        )}
                       </div>
                       
                       {/* Spent */}
@@ -1070,14 +1079,28 @@ export default function TeamsPage() {
                       />
                     </div>
 
-                    {/* View Players Button */}
-                    <button
-                      onClick={() => setViewingTeam(team)}
-                      className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#EC008C] transition hover:text-[#d4007d]"
-                    >
-                      View Players
-                      <ArrowRight size={14} className="transition-transform group-hover:translate-x-1" />
-                    </button>
+                    {/* View Players & Top Up Buttons */}
+                    <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                      <button
+                        type="button"
+                        onClick={() => setViewingTeam(team)}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-[#EC008C] transition hover:text-[#d4007d]"
+                      >
+                        View Players
+                        <ArrowRight size={14} className="transition-transform group-hover:translate-x-1" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setTopUpTeam(team);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 transition hover:bg-amber-100 active:scale-95"
+                      >
+                        <Coins size={13} className="text-amber-600" />
+                        Top Up
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -1105,6 +1128,24 @@ export default function TeamsPage() {
 
       {viewingTeam && (
         <TeamPlayersModal team={viewingTeam} auctionId={auctionId} onClose={() => setViewingTeam(null)} />
+      )}
+
+      {topUpTeam && (
+        <TopUpModal
+          team={topUpTeam}
+          auction={auction}
+          currentMaxBid={
+            maxBidMap[topUpTeam.id]?.max_bid ??
+            topUpTeam.max_bid_allowed ??
+            topUpTeam.max_bid ??
+            null
+          }
+          onClose={() => setTopUpTeam(null)}
+          onSuccess={async (msg) => {
+            setMessage(msg);
+            await load();
+          }}
+        />
       )}
     </AdminLayout>
   );
@@ -1173,7 +1214,7 @@ function TeamPlayersModal({ team, auctionId, onClose }) {
             <div>
               <h3 className="text-xl font-black text-slate-900">{team.team_name}</h3>
               <p className="text-sm font-semibold text-slate-500">
-                Purse: {Number(team.remaining_purse || 0).toLocaleString("en-IN")} left | Players: {players.length}
+                Purse: {Number(team.remaining_purse || 0).toLocaleString("en-IN")} left {Number(team.top_up_amount) > 0 ? `(incl. +${Number(team.top_up_amount).toLocaleString("en-IN")} top-up)` : ""} | Players: {players.length}
               </p>
             </div>
           </div>
@@ -1371,5 +1412,218 @@ function FormInput({ label, value, onChange, type = "text", required, readOnly }
         }`}
       />
     </label>
+  );
+}
+
+function TopUpModal({ team, auction, currentMaxBid, onClose, onSuccess }) {
+  const [amount, setAmount] = useState(team.top_up_amount ?? 0);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState("");
+
+  const basePurse = Number(
+    team.base_purse ?? (Number(team.total_purse || 0) - Number(team.top_up_amount || 0))
+  );
+  const spent = Number(team.used_purse || 0);
+  const curTopUp = Number(team.top_up_amount || 0);
+
+  const numAmount = Math.max(0, Number(amount) || 0);
+  const newTotalPurse = basePurse + numAmount;
+  const newBalance = Math.max(0, newTotalPurse - spent);
+
+  // Derive reserve for remaining squad slots
+  const curBalance = Number(team.remaining_purse || 0);
+  const curMb = Number(currentMaxBid !== null && currentMaxBid !== undefined ? currentMaxBid : curBalance);
+  const squadReserve = Math.max(0, curBalance - curMb);
+  const estimatedMaxBid = Math.max(0, newBalance - squadReserve);
+
+  const presets = [100000, 500000, 1000000, 2500000, 5000000];
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setErr("");
+    try {
+      await api.patch(`/teams/${team.id}/top-up`, {
+        top_up_amount: numAmount,
+      });
+      onSuccess(`Top-up balance updated to ${formatAmount(numAmount)} for ${team.team_name}`);
+      onClose();
+    } catch (error) {
+      console.error("Top-up save error", error);
+      setErr(error.response?.data?.message || "Failed to update top-up balance");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-lg overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-2xl">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-amber-500/10 via-pink-500/5 to-transparent p-5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-500 text-white shadow-md shadow-amber-200">
+              <Coins size={22} />
+            </div>
+            <div>
+              <h3 className="text-base font-extrabold text-slate-900">
+                Top Up Balance & Points
+              </h3>
+              <p className="text-xs font-semibold text-slate-500">
+                {team.team_name} {team.owner_name ? `• ${team.owner_name}` : ""}
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {/* Body */}
+        <form onSubmit={handleSave} className="p-6 space-y-5">
+          {err && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-700">
+              {err}
+            </div>
+          )}
+
+          {/* Input field */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-bold text-slate-700">
+                Top Up Points / Amount
+              </label>
+              <span className="text-[11px] font-semibold text-slate-400">
+                Current top-up: <strong className="text-amber-600 font-bold">{formatAmount(curTopUp)}</strong>
+              </span>
+            </div>
+            <div className="relative">
+              <input
+                type="number"
+                min="0"
+                step="1000"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="Enter points (e.g. 500000)"
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-base font-bold text-slate-800 outline-none transition focus:border-amber-500 focus:bg-white focus:ring-4 focus:ring-amber-100"
+              />
+              <div className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-extrabold text-slate-400">
+                POINTS
+              </div>
+            </div>
+            <div className="mt-1.5 flex items-center justify-between text-xs font-medium text-slate-500">
+              <span>Formatted points:</span>
+              <span className="font-extrabold text-slate-900">
+                {formatAmount(numAmount)} pts
+              </span>
+            </div>
+          </div>
+
+          {/* Quick preset buttons */}
+          <div>
+            <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Quick Add / Adjust Presets
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {presets.map((val) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setAmount(val)}
+                  className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
+                    numAmount === val
+                      ? "border-amber-500 bg-amber-500 text-white shadow-sm"
+                      : "border-slate-200 bg-slate-50 text-slate-600 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-900"
+                  }`}
+                >
+                  +{formatAmount(val)}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setAmount(0)}
+                className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
+                  numAmount === 0
+                    ? "border-rose-400 bg-rose-50 text-rose-700"
+                    : "border-slate-200 bg-slate-50 text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                }`}
+              >
+                Reset to 0
+              </button>
+            </div>
+          </div>
+
+          {/* Live Adjustment Calculation Breakdown */}
+          <div className="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-4 space-y-3">
+            <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-800">
+              <TrendingUp size={14} />
+              Adjusted Values Preview
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {/* Adjusted Purse */}
+              <div className="rounded-xl bg-white p-2.5 border border-slate-100 shadow-xs">
+                <div className="text-[10px] font-bold uppercase text-slate-400">Total Purse</div>
+                <div className="mt-0.5 text-xs font-black text-slate-900">
+                  {formatAmount(newTotalPurse)}
+                </div>
+                <div className="text-[9px] font-medium text-slate-400">
+                  Base: {formatAmount(basePurse)}
+                </div>
+              </div>
+
+              {/* Adjusted Balance */}
+              <div className="rounded-xl bg-white p-2.5 border border-slate-100 shadow-xs">
+                <div className="text-[10px] font-bold uppercase text-slate-400">Remaining Balance</div>
+                <div className="mt-0.5 text-xs font-black text-emerald-600">
+                  {formatAmount(newBalance)}
+                </div>
+                <div className="text-[9px] font-medium text-slate-400">
+                  Spent: {formatAmount(spent)}
+                </div>
+              </div>
+
+              {/* Adjusted Max Bid */}
+              <div className="rounded-xl bg-white p-2.5 border border-slate-100 shadow-xs">
+                <div className="text-[10px] font-bold uppercase text-slate-400">Max Bid</div>
+                <div className="mt-0.5 text-xs font-black text-[#EC008C]">
+                  {formatAmount(estimatedMaxBid)}
+                </div>
+                <div className="text-[9px] font-medium text-slate-400">
+                  Reserve: {formatAmount(squadReserve)}
+                </div>
+              </div>
+            </div>
+
+            <p className="text-[11px] font-medium text-amber-800/80 leading-relaxed">
+              Applying this top-up increases Purse, Remaining Balance, and Max Bid equally by <strong>+{formatAmount(numAmount)}</strong>. It is fully editable and can be updated anytime.
+            </p>
+          </div>
+
+          {/* Footer Actions */}
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={saving}
+              className="rounded-xl border border-slate-200 bg-slate-100 px-4 py-2.5 text-xs font-bold text-slate-600 transition hover:bg-slate-200"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-amber-200 transition hover:bg-amber-600 active:scale-95 disabled:opacity-60"
+            >
+              <Coins size={14} />
+              {saving ? "Saving..." : "Apply Top Up"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }

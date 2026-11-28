@@ -7,22 +7,19 @@
  * Open / General Auction:
  *   remaining_players = player_limit − players_already_purchased
  *   reserved          = remaining_players × default_base_price
- *   max_bid           = remaining_purse − reserved + current_player_base_price
+ *   max_bid           = remaining_purse − reserved + default_base_price
  *
  * Category-Wise Auction:
  *   reserved = Σ max(0, slots_needed[cat] − bought[cat]) × base_price[cat]
- *   max_bid  = remaining_purse − reserved + current_player_base_price
+ *   max_bid  = remaining_purse − reserved + slot_category_base_price
  *
- * WHY add back the current player's base price?
- *   The current player on the block is not yet purchased, so its slot is
- *   already counted inside the reserve. But if a team wins the bid, that
- *   slot is consumed by this player — the team only needs to keep enough
- *   purse for the OTHER remaining slots. Adding back the current player's
- *   base price reflects exactly that: the team can safely bid that extra
- *   amount because it will be spent on the current player's slot.
- *
- *   When currentPlayer is null / not live ("absolute" mode — no live player on block),
- *   it assumes the team will bid on a future player with the minimum base price of open slots.
+ * WHY add back the slot base price?
+ *   The player being bid on consumes 1 slot from the team's remaining quota.
+ *   The team only needs to preserve enough purse for the OTHER remaining slots.
+ *   Adding back the category slot base price reflects exactly that.
+ *   NOTE: We NEVER use the player's custom/edited base price, because editing
+ *   a player's base price does not change the team's purse or the reserve
+ *   required to buy the other remaining players.
  *
  * Player limit precedence (per-team overrides auction-wide):
  *   COALESCE(team.player_limit, auction.players_per_team, 0)
@@ -50,7 +47,7 @@
 async function calculateMaxBids(pool, auctionId, currentPlayer = null) {
   // 1. Load auction config
   const [[auction]] = await pool.query(
-    `SELECT auction_type, default_base_price, players_per_team, max_players_per_team
+    `SELECT auction_type, default_base_price, players_per_team, max_players_per_team, total_purse_per_team, default_purse_per_team
      FROM auctions WHERE id = ?`,
     [auctionId]
   );
@@ -61,11 +58,15 @@ async function calculateMaxBids(pool, auctionId, currentPlayer = null) {
   const defaultBasePrice = Number(auction.default_base_price || 0);
   const auctionPlayersPerTeam = Number(auction.players_per_team || auction.max_players_per_team || 0);
 
-  // 2. Load all active teams (include per-team player_limit)
+  // 2. Load all active teams (include per-team player_limit and top_up_amount)
   const [teams] = await pool.query(
-    `SELECT id, team_name, total_purse, remaining_purse, balance_purse, player_limit
-     FROM teams
-     WHERE auction_id = ? AND COALESCE(is_deleted, 0) = 0 AND status = 'ACTIVE'`,
+    `SELECT t.id, t.team_name, t.player_limit,
+            COALESCE(t.top_up_amount, 0) AS top_up_amount,
+            COALESCE(NULLIF(t.total_purse, 0), NULLIF(a.total_purse_per_team, 0), NULLIF(a.default_purse_per_team, 0), 0) AS base_purse,
+            t.total_purse, t.remaining_purse, t.balance_purse
+     FROM teams t
+     JOIN auctions a ON a.id = t.auction_id
+     WHERE t.auction_id = ? AND COALESCE(t.is_deleted, 0) = 0 AND t.status = 'ACTIVE'`,
     [auctionId]
   );
 
@@ -112,9 +113,12 @@ async function calculateMaxBids(pool, auctionId, currentPlayer = null) {
     const tid = Number(team.id);
     const sold = soldByTeam[tid] || { total: 0, spent: 0, byCategory: {} };
 
-    // Dynamic remaining purse: if total_purse is known, remaining = total_purse - sold.spent
-    // Otherwise fall back to team.remaining_purse
-    const rawTotalPurse = Number(team.total_purse || 0);
+    // Dynamic total purse including top up:
+    const basePurse = Number(team.base_purse || team.total_purse || 0);
+    const topUpAmount = Number(team.top_up_amount || 0);
+    const rawTotalPurse = basePurse + topUpAmount;
+
+    // Remaining purse = Total adjusted purse minus sold players spent
     const remainingPurse = rawTotalPurse > 0
       ? Math.max(0, rawTotalPurse - sold.spent)
       : Number(team.remaining_purse || 0);
@@ -178,71 +182,40 @@ async function calculateMaxBids(pool, auctionId, currentPlayer = null) {
 
     let currentPlayerAddBack = 0;
 
-    // Is there a live player currently on the block being auctioned?
-    const isLivePlayer = currentPlayer &&
-      (currentPlayer.id || currentPlayer.current_player_id) &&
-      (!currentPlayer.state || ['PLAYER_ACTIVE', 'BIDDING', 'IN_AUCTION'].includes(currentPlayer.state)) &&
-      (!currentPlayer.status || ['IN_AUCTION', 'AVAILABLE'].includes(currentPlayer.status));
-
-    if (isLivePlayer) {
-      const activeCatKey = String(currentPlayer.category || "").trim().toUpperCase();
-      const activeBasePrice = Number(currentPlayer.base_price || 0);
-
-      if (!isCategory || categorySlots.length === 0) {
-        if (remainingSlots > 0) {
-          currentPlayerAddBack = activeBasePrice || defaultBasePrice;
-        }
-      } else {
-        const activeCat = categorySlots.find(
-          (c) => String(c.category_name).trim().toUpperCase() === activeCatKey
-        );
-        if (activeCat) {
-          const bought = Number(sold.byCategory[activeCatKey] || 0);
-          if (bought < Number(activeCat.max_players_per_team)) {
-            currentPlayerAddBack = activeBasePrice || Number(activeCat.base_price || 0);
-          }
-        } else {
-          if (remainingSlots > 0) {
-            currentPlayerAddBack = activeBasePrice || defaultBasePrice;
+    if (!isCategory || categorySlots.length === 0) {
+      // ── Open / General Auction ────────────────────────────────────
+      // Each slot in minReserve is valued at defaultBasePrice.
+      // Releasing 1 slot for bidding adds back defaultBasePrice.
+      // NOTE: We never use the individual player's edited base price because
+      // editing an individual player's price does not change the team's purse
+      // or the reserve required to fill the remaining slots.
+      if (remainingSlots > 0) {
+        currentPlayerAddBack = defaultBasePrice;
+      }
+    } else {
+      // ── Category-Wise Auction ────────────────────────────────────
+      // In category auctions, the reserve for each slot in minReserve is based on
+      // the category's defined base_price (not the player's custom/edited base_price).
+      // Max Bid represents the maximum bid the team is eligible to make across their
+      // open categories without failing to afford the rest of their required squad.
+      // Therefore, we determine the slot base price from the category rules (the
+      // highest base price among categories where this team still has open slots).
+      let targetCatBasePrice = null;
+      for (const cat of categorySlots) {
+        const catKey = String(cat.category_name).trim().toUpperCase();
+        const bought = Number(sold.byCategory[catKey] || 0);
+        if (bought < Number(cat.max_players_per_team)) {
+          const bp = Number(cat.base_price || 0);
+          if (targetCatBasePrice === null || bp > targetCatBasePrice) {
+            targetCatBasePrice = bp;
           }
         }
       }
-    } else {
-      // No live player on block (between players, dashboard view, or absolute mode):
-      if (!isCategory || categorySlots.length === 0) {
-        if (remainingSlots > 0) {
-          currentPlayerAddBack = defaultBasePrice;
-        }
-      } else {
-        // Check if there is an active current_category in auction state
-        const currentCatKey = String(currentPlayer?.current_category || currentPlayer?.category || "").trim().toUpperCase();
-        const currentCat = currentCatKey
-          ? categorySlots.find((c) => String(c.category_name).trim().toUpperCase() === currentCatKey)
-          : null;
 
-        if (currentCat && Number(sold.byCategory[currentCatKey] || 0) < Number(currentCat.max_players_per_team)) {
-          currentPlayerAddBack = Number(currentCat.base_price || 0);
-        } else {
-          // If no active category or team has no open slots in active category,
-          // use the highest base price among categories where this team still has open slots
-          // (Max bid represents the maximum bid the team is eligible to make across open categories)
-          let targetCatBasePrice = null;
-          for (const cat of categorySlots) {
-            const catKey = String(cat.category_name).trim().toUpperCase();
-            const bought = Number(sold.byCategory[catKey] || 0);
-            if (bought < Number(cat.max_players_per_team)) {
-              const bp = Number(cat.base_price || 0);
-              if (targetCatBasePrice === null || bp > targetCatBasePrice) {
-                targetCatBasePrice = bp;
-              }
-            }
-          }
-          if (targetCatBasePrice !== null) {
-            currentPlayerAddBack = targetCatBasePrice;
-          } else if (remainingSlots > 0) {
-            currentPlayerAddBack = defaultBasePrice;
-          }
-        }
+      if (targetCatBasePrice !== null) {
+        currentPlayerAddBack = targetCatBasePrice;
+      } else if (remainingSlots > 0) {
+        currentPlayerAddBack = defaultBasePrice;
       }
     }
 
