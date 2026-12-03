@@ -247,8 +247,8 @@ async function processPhotoJobsInBackground(jobs) {
                  updated_at = NOW()
              WHERE id = ?`,
             [processed.photo_url, processed.original_photo_url,
-             processed.photo_processing_status, processed.photo_processing_mode,
-             job.orgPlayerId]
+            processed.photo_processing_status, processed.photo_processing_mode,
+            job.orgPlayerId]
           );
           await bgConn.query(
             `UPDATE players 
@@ -257,7 +257,8 @@ async function processPhotoJobsInBackground(jobs) {
             [processed.photo_url, processed.original_photo_url, processed.photo_processing_status, job.playerId]
           );
           console.log(`[photoBackground] [${currentIndex + 1}/${jobs.length}] Photo SUCCESS for ${playerLabel}: ${processed.photo_url}`);
-          // Emit real-time update so admin UI can swap the photo immediately
+          cache.invalidate(job.auctionId);
+          // Emit real-time update so admin UI and public live view can swap the photo immediately
           emitAuctionUpdate(job.auctionId, "playerPhotoReady", {
             playerId: job.playerId,
             photo_url: processed.photo_url,
@@ -284,7 +285,7 @@ async function processPhotoJobsInBackground(jobs) {
             photo_url: null,
             photo_processing_status: "FAILED",
           });
-        } catch (_) {}
+        } catch (_) { }
       }
     }
   }
