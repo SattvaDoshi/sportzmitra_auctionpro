@@ -106,27 +106,30 @@ function BrandMark() {
   const [broken, setBroken] = useState(false);
 
   return (
-    <div className="flex items-center gap-3">
-      <div className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white/[0.07] ring-1 ring-white/[0.08]">
-        {!broken ? (
+    <div className="flex flex-col gap-1.5">
+      {!broken ? (
+        <div className="inline-flex w-fit items-center rounded-xl bg-white px-3 py-1.5 shadow-sm">
           <img
-            src="/logo.png"
+            src="/sportzmitra-logo.png"
             alt="SportzMitra"
+            draggable="false"
             onError={() => setBroken(true)}
-            className="h-full w-full object-contain p-1.5"
+            className="h-7 w-auto object-contain"
           />
-        ) : (
-          <Gavel size={19} className="text-[#ec008c]" strokeWidth={2.25} />
-        )}
-      </div>
-      <div className="min-w-0 leading-tight">
-        <p className="font-display truncate text-[16px] font-bold tracking-tight text-white">
-          SportzMitra
-        </p>
-        <p className="text-[9px] font-semibold tracking-[0.14em] text-emerald-200/40">
-          Auction House
-        </p>
-      </div>
+        </div>
+      ) : (
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/[0.07] ring-1 ring-white/[0.08]">
+            <Gavel size={19} className="text-[#ec008c]" strokeWidth={2.25} />
+          </div>
+          <p className="font-display truncate text-[16px] font-bold tracking-tight text-white">
+            SportzMitra
+          </p>
+        </div>
+      )}
+      <p className="px-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-emerald-200/50">
+        Auction House
+      </p>
     </div>
   );
 }

@@ -350,8 +350,13 @@ export default function PlayerDashboard() {
       <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-xl">
         <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-3 px-3 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
-            <Link to="/" className="shrink-0 text-2xl font-black tracking-tight text-slate-950 sm:text-[28px]">
-              Sportz<span style={{ color: LIME, WebkitTextStroke: "0.5px #7aa51d" }}>Mitra</span>
+            <Link to="/" className="flex shrink-0 items-center" aria-label="SportzMitra home">
+              <img
+                src="/sportzmitra-logo.png"
+                alt="SportzMitra"
+                draggable="false"
+                className="h-9 w-auto object-contain mix-blend-multiply sm:h-10"
+              />
             </Link>
             <span className="hidden h-8 w-px bg-slate-300 min-[480px]:block" />
             <span

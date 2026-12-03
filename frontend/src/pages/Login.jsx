@@ -186,11 +186,17 @@ function handleAuctionCardClick(item) {
       <div className="relative z-10 flex min-h-screen flex-col px-4 py-3 sm:px-8 lg:px-16">
         {/* ===================== NAVBAR ===================== */}
         <header className="flex items-center justify-between py-3">
-          <div className="flex items-center gap-2">
-            <span className="text-xl font-black tracking-tight text-[#222] sm:text-2xl">
-              Sportz<span className="text-[#8DC63F]">Mitra</span>
-            </span>
-            <span className="hidden text-xs text-slate-400 sm:inline-block">
+          <div
+            onClick={() => navigate("/")}
+            className="flex cursor-pointer items-center gap-3"
+          >
+            <img
+              src="/sportzmitra-logo.png"
+              alt="SportzMitra"
+              draggable="false"
+              className="h-9 w-auto object-contain mix-blend-multiply sm:h-10"
+            />
+            <span className="hidden text-xs text-slate-500 sm:inline-block">
               Bid. Back. Belong.
             </span>
           </div>

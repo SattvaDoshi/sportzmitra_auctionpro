@@ -93,11 +93,16 @@ export default function AdminLogin() {
       <header className="relative z-10 flex items-center justify-between px-6 py-5 sm:px-12">
         <div
           onClick={() => navigate("/")}
-          className="flex cursor-pointer items-center gap-2"
+          className="flex cursor-pointer items-center gap-2.5"
         >
-          <span className="text-2xl font-black tracking-tight text-white">
-            Sportz<span className="text-[#8DC63F]">Mitra</span>
-          </span>
+          <div className="rounded-xl bg-white px-3 py-1.5 shadow-md">
+            <img
+              src="/sportzmitra-logo.png"
+              alt="SportzMitra"
+              draggable="false"
+              className="h-7 w-auto object-contain sm:h-8"
+            />
+          </div>
           <span className="rounded-md bg-slate-800/80 px-2 py-0.5 text-[11px] font-bold text-slate-400 ring-1 ring-slate-700">
             ADMIN
           </span>
