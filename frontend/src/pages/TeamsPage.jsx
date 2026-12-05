@@ -1031,9 +1031,9 @@ export default function TeamsPage() {
                         <div className="whitespace-nowrap text-xs font-black leading-tight text-slate-900">
                           {formatAmount(team.total_purse)}
                         </div>
-                        {Number(team.top_up_amount) > 0 && (
+                        {Number(team.top_up_amount) !== 0 && (
                           <div className="mt-1 inline-flex items-center gap-0.5 rounded border border-amber-200 bg-amber-50 px-1 py-0.5 text-[9px] font-bold text-amber-700">
-                            +{formatAmount(team.top_up_amount)} top-up
+                            {Number(team.top_up_amount) > 0 ? `+${formatAmount(team.top_up_amount)}` : formatAmount(team.top_up_amount)} top-up
                           </div>
                         )}
                       </div>
@@ -1426,8 +1426,8 @@ function TopUpModal({ team, auction, currentMaxBid, onClose, onSuccess }) {
   const spent = Number(team.used_purse || 0);
   const curTopUp = Number(team.top_up_amount || 0);
 
-  const numAmount = Math.max(0, Number(amount) || 0);
-  const newTotalPurse = basePurse + numAmount;
+  const numAmount = Number(amount) || 0;
+  const newTotalPurse = Math.max(0, basePurse + numAmount);
   const newBalance = Math.max(0, newTotalPurse - spent);
 
   // Derive reserve for remaining squad slots
@@ -1503,11 +1503,10 @@ function TopUpModal({ team, auction, currentMaxBid, onClose, onSuccess }) {
             <div className="relative">
               <input
                 type="number"
-                min="0"
-                step="1000"
+                step="any"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                placeholder="Enter points (e.g. 500000)"
+                placeholder="Enter any points (e.g. 500)"
                 className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-base font-bold text-slate-800 outline-none transition focus:border-amber-500 focus:bg-white focus:ring-4 focus:ring-amber-100"
               />
               <div className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-extrabold text-slate-400">
