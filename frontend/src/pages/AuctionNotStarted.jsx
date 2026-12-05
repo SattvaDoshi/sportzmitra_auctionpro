@@ -79,9 +79,14 @@ export default function AuctionNotStarted() {
 
       <div className="relative z-10 flex min-h-screen flex-col px-4 py-3 sm:px-8 lg:px-16">
         <header className="flex items-center justify-between py-3">
-          <span className="text-xl font-black tracking-tight text-[#222] sm:text-2xl">
-            Sportz<span className="text-[#8DC63F]">Mitra</span>
-          </span>
+          <Link to="/" className="flex items-center" aria-label="SportzMitra home">
+            <img
+              src="/sportzmitra-logo.png"
+              alt="SportzMitra"
+              draggable="false"
+              className="h-9 w-auto object-contain mix-blend-multiply sm:h-10"
+            />
+          </Link>
           <Link
             to="/"
             className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-white/80 px-3 text-xs font-bold text-slate-700 shadow-sm backdrop-blur transition hover:bg-white"

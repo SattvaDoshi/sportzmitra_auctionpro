@@ -502,11 +502,22 @@ export default function PublicLiveView() {
       if (t) setThemeId(t);
     };
 
+    /* Background Excel photo processing finished for a player */
+    const handlePhotoReady = ({ playerId, photo_url }) => {
+      if (!playerId || !photo_url) return;
+      setState((prev) =>
+        prev && String(prev.current_player_id) === String(playerId)
+          ? { ...prev, photo_url }
+          : prev
+      );
+    };
+
     socket.on("auctionSnapshotUpdated", handleSnapshotUpdated);
     socket.on("playerSold", handlePlayerSold);
     socket.on("playerUnsold", handlePlayerUnsold);
     socket.on("playerFinalUnsold", handlePlayerUnsold);
     socket.on("dashboardThemeUpdated", handleThemeUpdated);
+    socket.on("playerPhotoReady", handlePhotoReady);
 
     return () => {
       socket.off("connect", joinRoom);
@@ -515,6 +526,7 @@ export default function PublicLiveView() {
       socket.off("playerUnsold", handlePlayerUnsold);
       socket.off("playerFinalUnsold", handlePlayerUnsold);
       socket.off("dashboardThemeUpdated", handleThemeUpdated);
+      socket.off("playerPhotoReady", handlePhotoReady);
     };
   }, [auction?.id, publicSlug, showCelebration]);
 

@@ -50,7 +50,7 @@ export default function LoginModal({ open, onClose }) {
                         </button>
 
                         <div className="relative">
-                            <LogoMark className="h-12 w-12" />
+                            <LogoMark className="h-10 w-auto" />
                             <h3 className="mt-5 font-display text-2xl font-extrabold text-ink">
                                 Logins are rolling
                                 <span className="text-brand"> out soon</span>

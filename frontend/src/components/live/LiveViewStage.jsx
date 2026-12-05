@@ -32,10 +32,10 @@ export function formatAmount(value) {
   return Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 });
 }
 
-/* data: / blob: / absolute URLs are used as-is, everything else goes through getImageUrl */
+/* data: / blob: are used as-is, everything else (relative, localhost, Drive links) goes through getImageUrl */
 function resolveImage(url) {
   if (!url) return "";
-  if (/^(data:|blob:|https?:)/i.test(String(url))) return String(url);
+  if (/^(data:|blob:)/i.test(String(url))) return String(url);
   return getImageUrl(url);
 }
 
@@ -316,28 +316,43 @@ function SportzMitraLogo() {
 }
 
 /* Player photo: shown exactly as uploaded. Nothing is cropped and there is no empty space:
-   the frame shrink-wraps the photo, so it takes the photo's own shape (portrait, square or
-   landscape). Very tall photos are scaled down (never cropped) to fit maxHeight. */
+   the outer frame adjusts automatically to match the photo's own aspect ratio (portrait,
+   square, or landscape). Small photos scale up cleanly (up to 2.5x) and huge photos scale
+   down to fit maxHeight and column width without cutting any edge. */
 function PlayerPhoto({ url, name, maxHeight = "min(72vh, 760px)" }) {
   const photo = resolveImage(url);
   const [failed, setFailed] = useState(false);
+  const [naturalSize, setNaturalSize] = useState(null);
 
   useEffect(() => {
     setFailed(false);
+    setNaturalSize(null);
   }, [photo]);
 
   const showImg = photo && !failed;
+  const frameStyle =
+    naturalSize && naturalSize.w > 0 && naturalSize.h > 0
+      ? {
+          width: `min(100%, ${Math.round(naturalSize.w * 2.5)}px, calc(${maxHeight} * ${
+            naturalSize.w / naturalSize.h
+          }))`,
+        }
+      : undefined;
 
   return (
     <div className="flex w-full items-center justify-center">
       {showImg ? (
-        <div className="lv-photo max-w-full overflow-hidden rounded-2xl">
+        <div className="lv-photo max-w-full overflow-hidden rounded-2xl" style={frameStyle}>
           <img
             src={photo}
             alt={name || "Player"}
             draggable="false"
+            onLoad={(e) => {
+              const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+              if (w > 0 && h > 0) setNaturalSize({ w, h });
+            }}
             onError={() => setFailed(true)}
-            className="block h-auto w-auto max-w-full"
+            className={frameStyle ? "block h-auto w-full" : "block h-auto w-auto max-w-full"}
             style={{ maxHeight }}
           />
         </div>
