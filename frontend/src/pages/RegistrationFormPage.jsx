@@ -16,6 +16,8 @@ export default function RegistrationFormPage() {
   const [auction, setAuction] = useState(null);
   const [fields, setFields] = useState(defaultFields());
   const [isOpen, setIsOpen] = useState(true);
+  const [playerLimit, setPlayerLimit] = useState("");
+  const [registeredCount, setRegisteredCount] = useState(0);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -39,6 +41,8 @@ export default function RegistrationFormPage() {
         const form = await api.get(`/auctions/${auctionId}/registration-form`);
         setFields(mergeWithDefaults(form.data?.fields));
         setIsOpen(form.data?.is_open ?? true);
+        setPlayerLimit(form.data?.player_limit != null ? String(form.data.player_limit) : "");
+        setRegisteredCount(Number(form.data?.registered_count || 0));
       } catch (err) {
         if (err.response?.status !== 404) {
           console.error("load registration form error", err);
@@ -95,7 +99,11 @@ export default function RegistrationFormPage() {
     setMessage("");
     setError("");
     try {
-      await api.put(`/auctions/${auctionId}/registration-form`, { fields, is_open: isOpen });
+      await api.put(`/auctions/${auctionId}/registration-form`, {
+        fields,
+        is_open: isOpen,
+        player_limit: playerLimit === "" ? null : Number(playerLimit),
+      });
       setMessage("Registration form saved.");
     } catch (err) {
       console.error("save registration form error", err);
@@ -133,8 +141,8 @@ export default function RegistrationFormPage() {
                 Choose which player fields to collect, add your own, and share the link.
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
-              <label className="col-span-2 inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700 sm:col-span-1 sm:text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700 sm:text-sm">
                 <input
                   type="checkbox"
                   checked={isOpen}
@@ -143,10 +151,24 @@ export default function RegistrationFormPage() {
                 />
                 Accepting registrations
               </label>
+              <label className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 sm:text-sm">
+                <span>Players limit</span>
+                <input
+                  type="number"
+                  min="1"
+                  value={playerLimit}
+                  onChange={(e) => setPlayerLimit(e.target.value)}
+                  placeholder="Unlimited"
+                  className="w-24 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-bold text-slate-900 outline-none focus:border-emerald-500 focus:bg-white"
+                />
+                <span className="text-[11px] font-medium text-slate-400">
+                  ({registeredCount} reg.)
+                </span>
+              </label>
               <button
                 onClick={save}
                 disabled={saving}
-                className="col-span-2 inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50 sm:col-span-1"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
               >
                 <Save size={16} /> {saving ? "Saving..." : "Save form"}
               </button>

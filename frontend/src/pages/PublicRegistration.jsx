@@ -1,6 +1,6 @@
-import { CheckCircle2, ChevronRight, Send, Sparkles, User } from "lucide-react";
+import { CheckCircle2, Send, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import api from "../api/api";
 import { FieldInput, mergeWithDefaults } from "./registrationShared";
 import LiveViewStage from "../components/live/LiveViewStage";
@@ -250,7 +250,8 @@ export default function PublicRegistration() {
     background: `linear-gradient(135deg, ${theme.from}, ${theme.via} 50%, ${theme.to})`,
   };
 
-  const isClosed = !loading && (!form || form.is_open === false);
+  const isLimitReached = !loading && Boolean(form?.limit_reached);
+  const isClosed = !loading && (!form || form.is_open === false || isLimitReached);
 
   return (
     <div className="min-h-screen px-4 py-8 font-sans text-white sm:py-12" style={pageStyle}>
@@ -297,13 +298,6 @@ export default function PublicRegistration() {
                 </p>
               </div>
             </div>
-            <Link
-              to="/player/dashboard"
-              className="inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold shadow-sm"
-              style={{ background: theme.accent, color: "#04121f" }}
-            >
-              My Dashboard <ChevronRight size={14} />
-            </Link>
           </div>
         )}
 
@@ -333,31 +327,18 @@ export default function PublicRegistration() {
                   <CheckCircle2 size={36} strokeWidth={2.5} />
                 </div>
                 <div>
-                  <h2 className="text-2xl font-black sm:text-3xl">You're in the Auction! 🎉</h2>
+                  <h2 className="text-2xl font-black sm:text-3xl">Thanks for registering!</h2>
                   <p className="mt-2 max-w-md text-sm text-white/70">
-                    Your registration for <span className="font-bold text-white">{form?.auction_name}</span> is confirmed and your profile is saved.
+                    Your registration for <span className="font-bold text-white">{form?.auction_name}</span> has been submitted successfully.
                   </p>
-                </div>
-                <div className="mt-4 flex w-full max-w-sm flex-col gap-3">
-                  <Link
-                    to="/player/dashboard"
-                    className="inline-flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-bold shadow-md transition hover:brightness-110"
-                    style={{ background: theme.accent, color: "#04121f" }}
-                  >
-                    <User size={16} /> Go to My Player Dashboard
-                  </Link>
-                  <Link
-                    to={`/live/${publicSlug}`}
-                    target="_blank"
-                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-white/20 text-xs font-semibold text-white/80 transition hover:bg-white/10 hover:text-white"
-                  >
-                    View Public Live Auction <ChevronRight size={14} />
-                  </Link>
                 </div>
               </div>
             ) : (
               <div className="p-10 text-center text-sm font-medium text-white/70">
-                {loadError || "Registrations are currently closed."}
+                {loadError ||
+                  (isLimitReached
+                    ? "Registrations are full. The maximum player limit has been reached."
+                    : "Registrations are currently closed.")}
               </div>
             )}
           </div>

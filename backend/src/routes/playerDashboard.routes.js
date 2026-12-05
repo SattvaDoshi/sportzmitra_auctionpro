@@ -143,11 +143,23 @@ router.get("/dashboard", async (req, res) => {
     const availableAuctions = [];
     for (const a of allActiveAuctions) {
       let s = {};
-      try { s = JSON.parse(a.settings_json || "{}"); } catch (_) {}
+      if (typeof a.settings_json === "object" && a.settings_json !== null) {
+        s = a.settings_json;
+      } else {
+        try { s = JSON.parse(a.settings_json || "{}"); } catch (_) {}
+      }
       const isOpen = s.registration_form_open !== false;
       const isRegistered = registeredAuctionIds.has(a.id);
+      const playerLimit = s.registration_player_limit ? Number(s.registration_player_limit) : null;
 
       if (isOpen && !isRegistered) {
+        if (playerLimit !== null && playerLimit > 0) {
+          const [[cntRow]] = await pool.query(
+            `SELECT COUNT(*) AS count FROM players WHERE auction_id = ? AND COALESCE(is_deleted, 0) = 0`,
+            [a.id]
+          );
+          if (Number(cntRow?.count || 0) >= playerLimit) continue;
+        }
         availableAuctions.push({
           id: a.id,
           auction_name: a.auction_name,
@@ -357,9 +369,23 @@ router.post("/rsvp", async (req, res) => {
     if (!auction) return res.status(404).json({ message: "Auction not found" });
 
     let settings = {};
-    try { settings = JSON.parse(auction.settings_json || "{}"); } catch (_) {}
+    if (typeof auction.settings_json === "object" && auction.settings_json !== null) {
+      settings = auction.settings_json;
+    } else {
+      try { settings = JSON.parse(auction.settings_json || "{}"); } catch (_) {}
+    }
     if (settings.registration_form_open === false) {
       return res.status(400).json({ message: "Registrations for this auction are closed." });
+    }
+    const regLimit = settings.registration_player_limit ? Number(settings.registration_player_limit) : null;
+    if (regLimit !== null && regLimit > 0) {
+      const [[cntRow]] = await conn.query(
+        `SELECT COUNT(*) AS count FROM players WHERE auction_id = ? AND COALESCE(is_deleted, 0) = 0`,
+        [targetAuctionId]
+      );
+      if (Number(cntRow?.count || 0) >= regLimit) {
+        return res.status(400).json({ message: "Registration limit reached for this auction." });
+      }
     }
 
     // Get user profile

@@ -396,7 +396,11 @@ router.get("/registration/:publicSlug", async (req, res) => {
     if (!auction) return res.status(404).json({ message: "Auction not found" });
 
     let settings = {};
-    try { settings = JSON.parse(auction.settings_json || "{}"); } catch (_) {}
+    if (typeof auction.settings_json === "object" && auction.settings_json !== null) {
+      settings = auction.settings_json;
+    } else {
+      try { settings = JSON.parse(auction.settings_json || "{}"); } catch (_) {}
+    }
 
     // Check optional authenticated user
     let userProfile = null;
@@ -447,6 +451,14 @@ router.get("/registration/:publicSlug", async (req, res) => {
       console.warn("Could not fetch auction_categories:", e.message);
     }
 
+    const [[countRow]] = await pool.query(
+      `SELECT COUNT(*) AS count FROM players WHERE auction_id = ? AND COALESCE(is_deleted, 0) = 0`,
+      [auctionId]
+    );
+    const registeredCount = Number(countRow?.count || 0);
+    const playerLimit = settings.registration_player_limit ? Number(settings.registration_player_limit) : null;
+    const limitReached = playerLimit !== null && playerLimit > 0 && registeredCount >= playerLimit;
+
     res.json({
       auction_id: auction.id,
       auction_name: auction.auction_name,
@@ -456,6 +468,9 @@ router.get("/registration/:publicSlug", async (req, res) => {
       auction_date: auction.auction_date,
       status: auction.status,
       is_open: settings.registration_form_open ?? true,
+      player_limit: playerLimit,
+      registered_count: registeredCount,
+      limit_reached: limitReached,
       fields: settings.registration_form_fields ?? null,
       theme: settings.dashboard_theme ?? "blue",
       categories: categoryList,
@@ -503,7 +518,11 @@ router.post("/registration/:publicSlug", async (req, res) => {
     if (!auction) return res.status(404).json({ message: "Auction not found" });
 
     let settings = {};
-    try { settings = JSON.parse(auction.settings_json || "{}"); } catch (_) {}
+    if (typeof auction.settings_json === "object" && auction.settings_json !== null) {
+      settings = auction.settings_json;
+    } else {
+      try { settings = JSON.parse(auction.settings_json || "{}"); } catch (_) {}
+    }
     if (settings.registration_form_open === false) {
       return res.status(400).json({ message: "Registrations for this auction are currently closed." });
     }
@@ -521,6 +540,23 @@ router.post("/registration/:publicSlug", async (req, res) => {
     const cleanMobile = playerMobile.replace(/\D/g, "").slice(-10);
     if (cleanMobile.length < 10) {
       return res.status(400).json({ message: "Please enter a valid 10-digit mobile number" });
+    }
+
+    const playerLimit = settings.registration_player_limit ? Number(settings.registration_player_limit) : null;
+    if (playerLimit !== null && playerLimit > 0) {
+      const [[alreadyReg]] = await conn.query(
+        `SELECT id FROM players WHERE auction_id = ? AND normalized_mobile IS NOT NULL AND RIGHT(normalized_mobile, 10) = ? AND COALESCE(is_deleted, 0) = 0 LIMIT 1`,
+        [auctionId, cleanMobile]
+      );
+      if (!alreadyReg) {
+        const [[countRow]] = await conn.query(
+          `SELECT COUNT(*) AS count FROM players WHERE auction_id = ? AND COALESCE(is_deleted, 0) = 0`,
+          [auctionId]
+        );
+        if (Number(countRow?.count || 0) >= playerLimit) {
+          return res.status(400).json({ message: "Registration limit reached. No more players can register for this auction." });
+        }
+      }
     }
 
     const playerEmail = values.player_email ? String(values.player_email).trim() : null;

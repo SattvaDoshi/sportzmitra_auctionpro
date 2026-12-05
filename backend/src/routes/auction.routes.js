@@ -963,11 +963,22 @@ router.get(
       if (!row) return res.status(404).json({ message: "Auction not found" });
 
       let settings = {};
-      try { settings = JSON.parse(row.settings_json || "{}"); } catch (_) {}
+      if (typeof row.settings_json === "object" && row.settings_json !== null) {
+        settings = row.settings_json;
+      } else {
+        try { settings = JSON.parse(row.settings_json || "{}"); } catch (_) {}
+      }
+
+      const [[countRow]] = await pool.query(
+        `SELECT COUNT(*) AS count FROM players WHERE auction_id = ? AND COALESCE(is_deleted, 0) = 0`,
+        [auctionId]
+      );
 
       res.json({
         fields: settings.registration_form_fields ?? null,
         is_open: settings.registration_form_open ?? true,
+        player_limit: settings.registration_player_limit ?? null,
+        registered_count: Number(countRow?.count || 0),
       });
     } catch (error) {
       console.error("get registration-form error", error);
@@ -987,7 +998,7 @@ router.put(
       const hasAccess = await userHasAuctionAccess(req.user, auctionId);
       if (!hasAccess) return res.status(403).json({ message: "Access denied" });
 
-      const { fields, is_open } = req.body;
+      const { fields, is_open, player_limit } = req.body;
 
       // Read existing settings_json and merge
       const [[row]] = await pool.query(
@@ -997,10 +1008,20 @@ router.put(
       if (!row) return res.status(404).json({ message: "Auction not found" });
 
       let settings = {};
-      try { settings = JSON.parse(row.settings_json || "{}"); } catch (_) {}
+      if (typeof row.settings_json === "object" && row.settings_json !== null) {
+        settings = row.settings_json;
+      } else {
+        try { settings = JSON.parse(row.settings_json || "{}"); } catch (_) {}
+      }
 
       settings.registration_form_fields = fields ?? settings.registration_form_fields ?? null;
       settings.registration_form_open = is_open !== undefined ? Boolean(is_open) : (settings.registration_form_open ?? true);
+      if (player_limit !== undefined) {
+        const parsedLimit = Number(player_limit);
+        settings.registration_player_limit = player_limit === null || player_limit === "" || !Number.isFinite(parsedLimit) || parsedLimit <= 0
+          ? null
+          : Math.floor(parsedLimit);
+      }
 
       await pool.query(
         `UPDATE auctions SET settings_json = ?, updated_at = NOW() WHERE id = ?`,
