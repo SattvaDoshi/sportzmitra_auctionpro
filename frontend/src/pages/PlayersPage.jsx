@@ -731,10 +731,43 @@ export default function PlayersPage() {
     finally { setUploadingPlayers(false); event.target.value = ""; }
   }
 
+  async function compressImageForUpload(file) {
+    const type = String(file.type || "").toLowerCase();
+    const name = String(file.name || "").toLowerCase();
+    // Skip non-canvas-friendly formats (HEIC/GIF) or already small files (< 700 KB)
+    if (file.size <= 700 * 1024 || type.includes("gif") || type.includes("heic") || name.endsWith(".heic") || name.endsWith(".heif")) {
+      return file;
+    }
+    try {
+      const bitmap = await new Promise((resolve, reject) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+        img.onerror = (e) => { URL.revokeObjectURL(url); reject(e); };
+        img.src = url;
+      });
+      const maxDim = 1600;
+      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
+      if (!blob || blob.size >= file.size) return file;
+      const baseName = file.name.replace(/\.[^.]+$/, "") || "player";
+      return new File([blob], `${baseName}.jpg`, { type: "image/jpeg" });
+    } catch (_) {
+      return file;
+    }
+  }
+
   async function uploadPhoto(file) {
     if (!file) return;
     try {
-      setUploadingPhoto(true); setError(""); const fd = new FormData(); fd.append("photo", file);
+      setUploadingPhoto(true); setError("");
+      const readyFile = await compressImageForUpload(file);
+      const fd = new FormData(); fd.append("photo", readyFile);
       const res = await api.post("/players/upload-photo", fd);
       setForm((prev) => ({ ...prev, photo_url: res.data.photo_url, original_photo_url: res.data.original_photo_url || "", photo_processing_status: res.data.photo_processing_status || "", photo_processing_mode: res.data.photo_processing_mode || "" }));
       setMessage("Photo uploaded successfully.");

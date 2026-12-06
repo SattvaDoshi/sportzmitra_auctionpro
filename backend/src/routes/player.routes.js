@@ -91,9 +91,17 @@ async function upsertOrgPlayer(conn, organizationId, data) {
 
   let existing = null;
 
+  if (data.orgPlayerId) {
+    const [rows] = await conn.query(
+      `SELECT * FROM org_players WHERE id = ? AND organization_id = ? LIMIT 1`,
+      [data.orgPlayerId, organizationId]
+    );
+    existing = rows[0] || null;
+  }
+
   // Crucial: A player is identified by their name AND mobile/email within an organization.
   // Never merge different player names just because they share a contact number (e.g. parent, club manager) or email.
-  if (normalizedMobile) {
+  if (!existing && normalizedMobile) {
     const [rows] = await conn.query(
       `SELECT * FROM org_players 
        WHERE organization_id = ? 
@@ -134,6 +142,18 @@ async function upsertOrgPlayer(conn, organizationId, data) {
     const incomingHasPhoto = Boolean(photoUrl && /^https?:\/\//i.test(photoUrl));
     const skipPhotoUpdate = data.skipPhotoUpdate || (!incomingHasPhoto && existing.photo_processing_status === "PROCESSED" && existing.photo_url);
 
+    // Avoid ER_DUP_ENTRY on uq_org_players_mobile if another org_player already holds this normalized_mobile
+    let safeNormalizedMobile = normalizedMobile;
+    if (safeNormalizedMobile) {
+      const [dupRows] = await conn.query(
+        `SELECT id FROM org_players WHERE organization_id = ? AND normalized_mobile = ? AND id != ? LIMIT 1`,
+        [organizationId, safeNormalizedMobile, existing.id]
+      );
+      if (dupRows.length > 0) {
+        safeNormalizedMobile = null;
+      }
+    }
+
     if (skipPhotoUpdate) {
       await conn.query(
         `UPDATE org_players
@@ -147,7 +167,7 @@ async function upsertOrgPlayer(conn, organizationId, data) {
              serial_number = COALESCE(?, serial_number),
              updated_at = NOW()
          WHERE id = ?`,
-        [playerName, mobile, normalizedMobile, email, area, role, tshirtSize, serialNumber, existing.id]
+        [playerName, mobile, safeNormalizedMobile, email, area, role, tshirtSize, serialNumber, existing.id]
       );
     } else {
       await conn.query(
@@ -169,7 +189,7 @@ async function upsertOrgPlayer(conn, organizationId, data) {
              updated_at = NOW()
          WHERE id = ?`,
         [
-          playerName, mobile, normalizedMobile, email, area, role, tshirtSize,
+          playerName, mobile, safeNormalizedMobile, email, area, role, tshirtSize,
           photoUrl, photoUrl,
           originalPhotoUrl, originalPhotoUrl,
           photoUrl, photoSource,
@@ -187,33 +207,69 @@ async function upsertOrgPlayer(conn, organizationId, data) {
     return updated;
   }
 
-  const [result] = await conn.query(
-    `INSERT INTO org_players
-     (organization_id, player_name, mobile, normalized_mobile, email, area, default_role,
-      default_tshirt_size, photo_url, original_photo_url, photo_source, photo_processing_status,
-      photo_processing_mode, photo_updated_at, created_source, serial_number)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? IS NOT NULL THEN NOW() ELSE NULL END, ?, ?)`,
-    [
-      organizationId,
-      playerName,
-      mobile,
-      normalizedMobile,
-      email,
-      area,
-      role,
-      tshirtSize,
-      photoUrl,
-      originalPhotoUrl,
-      photoSource,
-      photoProcessingStatus,
-      photoProcessingMode,
-      photoUrl,
-      source,
-      serialNumber,
-    ]
-  );
+  let insertResult;
+  try {
+    const [result] = await conn.query(
+      `INSERT INTO org_players
+       (organization_id, player_name, mobile, normalized_mobile, email, area, default_role,
+        default_tshirt_size, photo_url, original_photo_url, photo_source, photo_processing_status,
+        photo_processing_mode, photo_updated_at, created_source, serial_number)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? IS NOT NULL THEN NOW() ELSE NULL END, ?, ?)`,
+      [
+        organizationId,
+        playerName,
+        mobile,
+        normalizedMobile,
+        email,
+        area,
+        role,
+        tshirtSize,
+        photoUrl,
+        originalPhotoUrl,
+        photoSource,
+        photoProcessingStatus,
+        photoProcessingMode,
+        photoUrl,
+        source,
+        serialNumber,
+      ]
+    );
+    insertResult = result;
+  } catch (err) {
+    if (err.code === "ER_DUP_ENTRY" && normalizedMobile) {
+      // Another org_player in this organization already uses this normalized_mobile;
+      // keep raw mobile but store normalized_mobile as NULL to satisfy uq_org_players_mobile.
+      const [result] = await conn.query(
+        `INSERT INTO org_players
+         (organization_id, player_name, mobile, normalized_mobile, email, area, default_role,
+          default_tshirt_size, photo_url, original_photo_url, photo_source, photo_processing_status,
+          photo_processing_mode, photo_updated_at, created_source, serial_number)
+         VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? IS NOT NULL THEN NOW() ELSE NULL END, ?, ?)`,
+        [
+          organizationId,
+          playerName,
+          mobile,
+          email,
+          area,
+          role,
+          tshirtSize,
+          photoUrl,
+          originalPhotoUrl,
+          photoSource,
+          photoProcessingStatus,
+          photoProcessingMode,
+          photoUrl,
+          source,
+          serialNumber,
+        ]
+      );
+      insertResult = result;
+    } else {
+      throw err;
+    }
+  }
 
-  const [[created]] = await conn.query(`SELECT * FROM org_players WHERE id = ?`, [result.insertId]);
+  const [[created]] = await conn.query(`SELECT * FROM org_players WHERE id = ?`, [insertResult.insertId]);
   return created;
 }
 
@@ -376,6 +432,7 @@ router.post("/", authMiddleware, requireRole("AUCTION_ADMIN", "SUPER_ADMIN"), as
     await conn.beginTransaction();
     const organizationId = await getAuctionOrganizationId(conn, Number(auction_id));
     const orgPlayer = await upsertOrgPlayer(conn, organizationId, {
+      orgPlayerId: existing.org_player_id,
       player_name,
       player_mobile,
       player_email,
@@ -467,6 +524,7 @@ router.put("/:playerId", authMiddleware, requireRole("AUCTION_ADMIN", "SUPER_ADM
 
     const organizationId = existing.organization_id || (await getAuctionOrganizationId(conn, Number(existing.auction_id)));
     const orgPlayer = await upsertOrgPlayer(conn, organizationId, {
+      orgPlayerId: existing.org_player_id,
       player_name,
       player_mobile,
       player_email,
@@ -517,6 +575,7 @@ router.put("/:playerId", authMiddleware, requireRole("AUCTION_ADMIN", "SUPER_ADM
     );
 
     await conn.commit();
+    cache.invalidate(existing.auction_id);
     res.json({ message: "Player updated successfully", org_player_id: orgPlayer.id, photo_url: latestPhotoUrl });
   } catch (error) {
     await conn.rollback();
