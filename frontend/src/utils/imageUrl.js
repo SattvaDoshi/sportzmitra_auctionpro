@@ -39,26 +39,16 @@ export function getImageUrl(url) {
       if (parsed.hostname.includes("sportzmitrastore.com") || parsed.hostname === window.location.hostname) {
         value = `https://${parsed.host}${parsed.pathname}${parsed.search}`;
       }
-    } catch { }
+    } catch {}
   }
 
   // Support absolute URLs, base64 data URIs, and local blob preview URLs
-  if (value.startsWith("data:") || value.startsWith("blob:")) {
-    return value;
-  }
-
-  if (value.startsWith("http://") || value.startsWith("https://")) {
-    // Convert Google Drive sharing links to direct image links if not yet downloaded
-    try {
-      const parsed = new URL(value);
-      if (parsed.hostname.endsWith("drive.google.com")) {
-        const fileMatch = parsed.pathname.match(/\/file\/d\/([^/]+)/);
-        const driveId = fileMatch?.[1] || parsed.searchParams.get("id");
-        if (driveId) {
-          return `https://lh3.googleusercontent.com/d/${driveId}`;
-        }
-      }
-    } catch { }
+  if (
+    value.startsWith("http://") ||
+    value.startsWith("https://") ||
+    value.startsWith("data:") ||
+    value.startsWith("blob:")
+  ) {
     return value;
   }
 

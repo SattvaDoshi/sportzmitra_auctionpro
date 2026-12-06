@@ -3,7 +3,7 @@ const path = require("path");
 const { randomUUID } = require("crypto");
 const sharp = require("sharp");
 const heicConvert = require("heic-convert");
-const { applyBrightnessContrast, isOpenCVAvailable } = require("./faceDetector");
+const { detectFaceBox, applyBrightnessContrast, isOpenCVAvailable } = require("./faceDetector");
 
 // ---------------------------------------------------------------------------
 // Google Drive Service Account support (optional)
@@ -87,28 +87,7 @@ async function normalizeInputBuffer(file) {
   return inputBuffer;
 }
 
-async function saveOriginalImage(buffer, baseName) {
-  const oriented = sharp(buffer, { failOn: "none" }).rotate();
-  const meta = await oriented.metadata();
-  const isTransparent = Boolean(meta.hasAlpha);
-
-  if (isTransparent) {
-    const filename = `${baseName}-original.png`;
-    const absolutePath = path.join(originalDir, filename);
-    await sharp(buffer, { failOn: "none" })
-      .rotate()
-      .resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true })
-      .png({ compressionLevel: 6 })
-      .toFile(absolutePath);
-
-    return {
-      filename,
-      relativePath: `players/original/${filename}`,
-      absolutePath,
-      isTransparent: true,
-    };
-  }
-
+async function saveOriginalJpeg(buffer, baseName) {
   const filename = `${baseName}-original.jpg`;
   const absolutePath = path.join(originalDir, filename);
 
@@ -122,19 +101,17 @@ async function saveOriginalImage(buffer, baseName) {
     filename,
     relativePath: `players/original/${filename}`,
     absolutePath,
-    isTransparent: false,
   };
 }
 
-/**
- * Auto-adjusts the uploaded photo (EXIF orientation, web-friendly max bounds,
- * optional brightness/contrast) WITHOUT cropping or cutting any part of it.
- * Preserves exact original aspect ratio (portrait, square, or landscape)
- * and PNG transparency when present.
- */
-async function createAutoAdjustedPhoto(buffer, baseName) {
-  const oriented = sharp(buffer, { failOn: "none" }).rotate();
-  const metadata = await oriented.metadata();
+async function createFaceFocusedCrop(buffer, baseName) {
+  // ── Re-orientate buffer first so OpenCV and sharp see the same pixels ────
+  const orientedBuffer = await sharp(buffer, { failOn: "none" })
+    .rotate()
+    .jpeg({ quality: 95 })
+    .toBuffer();
+
+  const metadata = await sharp(orientedBuffer).metadata();
   const width = Number(metadata.width || 0);
   const height = Number(metadata.height || 0);
 
@@ -142,39 +119,68 @@ async function createAutoAdjustedPhoto(buffer, baseName) {
     throw new Error("Invalid image dimensions");
   }
 
-  if (metadata.hasAlpha) {
-    const filename = `${baseName}-auto.png`;
-    const absolutePath = path.join(processedDir, filename);
+  let left = 0;
+  let top = 0;
+  let size = Math.min(width, height);
+  let mode = "heuristic_crop";
 
-    await sharp(buffer, { failOn: "none" })
-      .rotate()
-      .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true, kernel: "lanczos3" })
-      .png({ compressionLevel: 6 })
-      .toFile(absolutePath);
+  // ── Attempt DNN face detection ────────────────────────────────────────────
+  const face = await detectFaceBox(orientedBuffer);
 
-    return {
-      filename,
-      relativePath: `players/processed/${filename}`,
-      absolutePath,
-      info: { originalWidth: width, originalHeight: height, mode: "full_preserved_png" },
-    };
+  if (face && face.width > 0 && face.height > 0) {
+    // Face found – build a generous square crop centred on the face
+    const side = Math.floor(Math.max(face.width, face.height) * 1.8);
+    const centerX = face.x + Math.floor(face.width / 2);
+    const centerY = face.y + Math.floor(face.height / 2);
+
+    const raw_left  = centerX - Math.floor(side / 2);
+    const raw_top   = centerY - Math.floor(side / 2);
+    const raw_right  = raw_left + side;
+    const raw_bottom = raw_top  + side;
+
+    left = Math.max(0, raw_left);
+    top  = Math.max(0, raw_top);
+    const clampedRight  = Math.min(raw_right,  width);
+    const clampedBottom = Math.min(raw_bottom, height);
+    size = Math.min(clampedRight - left, clampedBottom - top);
+
+    mode = "dnn_face_crop";
+    console.log(`[photoProcessor] DNN face detected – crop: left=${left} top=${top} size=${size}`);
+  } else {
+    // Fallback: portrait top-biased heuristic
+    if (height > width) {
+      left = 0;
+      top  = Math.round((height - width) * 0.22);
+      size = width;
+    } else if (width > height) {
+      top  = 0;
+      left = Math.round((width - height) / 2);
+      size = height;
+    }
+    console.log(`[photoProcessor] No face detected – using heuristic crop.`);
   }
 
-  let outputBuffer = await sharp(buffer, { failOn: "none" })
-    .rotate()
-    .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true, kernel: "lanczos3" })
+  left = Math.max(0, Math.min(left, width - size));
+  top  = Math.max(0, Math.min(top,  height - size));
+  if (size <= 0) size = Math.min(width, height);
+
+  const filename = `${baseName}-face.jpg`;
+  const absolutePath = path.join(processedDir, filename);
+
+  // ── Crop & resize with Sharp ──────────────────────────────────────────────
+  let croppedBuffer = await sharp(orientedBuffer, { failOn: "none" })
+    .extract({ left, top, width: size, height: size })
+    .resize({ width: 768, height: 768, fit: "cover", withoutEnlargement: false, kernel: "lanczos3" })
     .jpeg({ quality: 95 })
     .toBuffer();
 
-  // Apply auto brightness/contrast via OpenCV if available (preserves full dimensions)
+  // ── Apply auto brightness/contrast via OpenCV if available ───────────────
   if (isOpenCVAvailable()) {
-    outputBuffer = await applyBrightnessContrast(outputBuffer);
+    croppedBuffer = await applyBrightnessContrast(croppedBuffer);
   }
 
-  const filename = `${baseName}-auto.jpg`;
-  const absolutePath = path.join(processedDir, filename);
-
-  await sharp(outputBuffer)
+  // ── Final save with DPI metadata via Sharp ───────────────────────────────
+  await sharp(croppedBuffer)
     .withMetadata({ density: 300 })
     .jpeg({ quality: 92, mozjpeg: true })
     .toFile(absolutePath);
@@ -183,7 +189,7 @@ async function createAutoAdjustedPhoto(buffer, baseName) {
     filename,
     relativePath: `players/processed/${filename}`,
     absolutePath,
-    info: { originalWidth: width, originalHeight: height, mode: "full_preserved" },
+    crop: { left, top, size, originalWidth: width, originalHeight: height, mode },
   };
 }
 
@@ -193,15 +199,15 @@ async function processUploadedPlayerPhoto(req, file) {
   const normalizedBuffer = await normalizeInputBuffer(file);
   const baseName = `player-${Date.now()}-${randomUUID()}`;
 
-  const original = await saveOriginalImage(normalizedBuffer, baseName);
-  const processed = await createAutoAdjustedPhoto(normalizedBuffer, baseName);
+  const original = await saveOriginalJpeg(normalizedBuffer, baseName);
+  const processed = await createFaceFocusedCrop(normalizedBuffer, baseName);
 
   return {
     original_photo_url: publicUrl(req, original.relativePath),
     photo_url: publicUrl(req, processed.relativePath),
     photo_processing_status: "PROCESSED",
-    photo_processing_mode: processed.info.mode,
-    crop: processed.info,
+    photo_processing_mode: processed.crop.mode,
+    crop: processed.crop,
   };
 }
 

@@ -160,7 +160,7 @@ function PlayerPhoto({ player }) {
         src={photo}
         alt={name}
         draggable="false"
-        className="block h-auto max-h-full w-auto max-w-full rounded-2xl border border-slate-200 object-contain shadow-sm"
+        className="block h-full max-h-full w-full max-w-full rounded-2xl border border-slate-200 object-contain shadow-sm"
       />
     );
   }
